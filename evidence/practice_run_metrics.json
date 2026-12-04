@@ -1,0 +1,624 @@
+{
+  "run_id": "run-20261204-000303",
+  "phase": "report",
+  "done": false,
+  "error": null,
+  "step_mode": false,
+  "paused": false,
+  "scenario": "practice",
+  "semester": "Fall 2027 (practice)",
+  "totals": {
+    "courses": 412,
+    "scheduled": 412,
+    "unresolved": 0,
+    "open_conflicts": 0,
+    "moves": 5
+  },
+  "conflicts": [],
+  "units": [
+    {
+      "unit": "Attallah College of Educational Studies",
+      "code": "CES",
+      "source": "mock",
+      "courses": 36,
+      "scheduled": 36,
+      "unresolved": 0,
+      "metrics": {
+        "interface_compliance_pct": 100.0,
+        "hard_constraint_compliance_pct": 100.0,
+        "task_completion_pct": 100.0,
+        "alternative_validity_local_pct": null,
+        "alternative_validity_global_pct": null,
+        "repair_unnecessary_changes_avg": 0.0,
+        "avg_latency_s": 0.2,
+        "responses": 4,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "hard_violations": 0,
+        "silently_dropped": 0,
+        "accepted": 1,
+        "rejected": 0,
+        "concessions": 1,
+        "imposed": 0,
+        "accepted_infeasible": 0
+      }
+    },
+    {
+      "unit": "Dodge College of Film and Media Arts",
+      "code": "CFMA",
+      "source": "mock",
+      "courses": 36,
+      "scheduled": 36,
+      "unresolved": 0,
+      "metrics": {
+        "interface_compliance_pct": 100.0,
+        "hard_constraint_compliance_pct": 100.0,
+        "task_completion_pct": 100.0,
+        "alternative_validity_local_pct": null,
+        "alternative_validity_global_pct": null,
+        "repair_unnecessary_changes_avg": 0.0,
+        "avg_latency_s": 0.58,
+        "responses": 2,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "hard_violations": 0,
+        "silently_dropped": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "concessions": 0,
+        "imposed": 0,
+        "accepted_infeasible": 0
+      }
+    },
+    {
+      "unit": "Crean College of Health and Behavioral Sciences",
+      "code": "CHBS",
+      "source": "mock",
+      "courses": 42,
+      "scheduled": 42,
+      "unresolved": 0,
+      "metrics": {
+        "interface_compliance_pct": 100.0,
+        "hard_constraint_compliance_pct": 100.0,
+        "task_completion_pct": 100.0,
+        "alternative_validity_local_pct": null,
+        "alternative_validity_global_pct": null,
+        "repair_unnecessary_changes_avg": 0.0,
+        "avg_latency_s": 0.3,
+        "responses": 4,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "hard_violations": 0,
+        "silently_dropped": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "concessions": 0,
+        "imposed": 0,
+        "accepted_infeasible": 0
+      }
+    },
+    {
+      "unit": "Wilkinson College of Arts, Humanities, and Social Sciences",
+      "code": "CHSS",
+      "source": "mock",
+      "courses": 37,
+      "scheduled": 37,
+      "unresolved": 0,
+      "metrics": {
+        "interface_compliance_pct": 100.0,
+        "hard_constraint_compliance_pct": 100.0,
+        "task_completion_pct": 100.0,
+        "alternative_validity_local_pct": null,
+        "alternative_validity_global_pct": null,
+        "repair_unnecessary_changes_avg": 0.0,
+        "avg_latency_s": 0.35,
+        "responses": 5,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "hard_violations": 0,
+        "silently_dropped": 0,
+        "accepted": 1,
+        "rejected": 0,
+        "concessions": 1,
+        "imposed": 0,
+        "accepted_infeasible": 0
+      }
+    },
+    {
+      "unit": "College of Performing Arts",
+      "code": "COPA",
+      "source": "mock",
+      "courses": 36,
+      "scheduled": 36,
+      "unresolved": 0,
+      "metrics": {
+        "interface_compliance_pct": 100.0,
+        "hard_constraint_compliance_pct": 100.0,
+        "task_completion_pct": 100.0,
+        "alternative_validity_local_pct": null,
+        "alternative_validity_global_pct": null,
+        "repair_unnecessary_changes_avg": 0.0,
+        "avg_latency_s": 0.51,
+        "responses": 2,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "hard_violations": 0,
+        "silently_dropped": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "concessions": 0,
+        "imposed": 0,
+        "accepted_infeasible": 0
+      }
+    },
+    {
+      "unit": "Schmid College of Science and Technology",
+      "code": "COS",
+      "source": "mock",
+      "courses": 49,
+      "scheduled": 49,
+      "unresolved": 0,
+      "metrics": {
+        "interface_compliance_pct": 100.0,
+        "hard_constraint_compliance_pct": 100.0,
+        "task_completion_pct": 100.0,
+        "alternative_validity_local_pct": null,
+        "alternative_validity_global_pct": null,
+        "repair_unnecessary_changes_avg": 0.0,
+        "avg_latency_s": 0.42,
+        "responses": 5,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "hard_violations": 0,
+        "silently_dropped": 0,
+        "accepted": 1,
+        "rejected": 0,
+        "concessions": 1,
+        "imposed": 0,
+        "accepted_infeasible": 0
+      }
+    },
+    {
+      "unit": "Argyros College of Business and Economics",
+      "code": "SBE",
+      "source": "mock",
+      "courses": 36,
+      "scheduled": 36,
+      "unresolved": 0,
+      "metrics": {
+        "interface_compliance_pct": 100.0,
+        "hard_constraint_compliance_pct": 100.0,
+        "task_completion_pct": 100.0,
+        "alternative_validity_local_pct": null,
+        "alternative_validity_global_pct": null,
+        "repair_unnecessary_changes_avg": 0.0,
+        "avg_latency_s": 0.49,
+        "responses": 2,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "hard_violations": 0,
+        "silently_dropped": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "concessions": 0,
+        "imposed": 0,
+        "accepted_infeasible": 0
+      }
+    },
+    {
+      "unit": "Fowler School of Engineering",
+      "code": "SENG",
+      "source": "live",
+      "courses": 38,
+      "scheduled": 38,
+      "unresolved": 0,
+      "metrics": {
+        "interface_compliance_pct": 100.0,
+        "hard_constraint_compliance_pct": 100.0,
+        "task_completion_pct": 100.0,
+        "alternative_validity_local_pct": null,
+        "alternative_validity_global_pct": null,
+        "repair_unnecessary_changes_avg": 0.0,
+        "avg_latency_s": 0.51,
+        "responses": 3,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "hard_violations": 0,
+        "silently_dropped": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "concessions": 0,
+        "imposed": 0,
+        "accepted_infeasible": 0
+      }
+    },
+    {
+      "unit": "School of Communication",
+      "code": "SOC",
+      "source": "mock",
+      "courses": 36,
+      "scheduled": 36,
+      "unresolved": 0,
+      "metrics": {
+        "interface_compliance_pct": 100.0,
+        "hard_constraint_compliance_pct": 100.0,
+        "task_completion_pct": 100.0,
+        "alternative_validity_local_pct": null,
+        "alternative_validity_global_pct": null,
+        "repair_unnecessary_changes_avg": 0.0,
+        "avg_latency_s": 0.17,
+        "responses": 5,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "hard_violations": 0,
+        "silently_dropped": 0,
+        "accepted": 2,
+        "rejected": 0,
+        "concessions": 2,
+        "imposed": 0,
+        "accepted_infeasible": 0
+      }
+    },
+    {
+      "unit": "Fowler School of Law",
+      "code": "SOL",
+      "source": "mock",
+      "courses": 36,
+      "scheduled": 36,
+      "unresolved": 0,
+      "metrics": {
+        "interface_compliance_pct": 100.0,
+        "hard_constraint_compliance_pct": 100.0,
+        "task_completion_pct": 100.0,
+        "alternative_validity_local_pct": null,
+        "alternative_validity_global_pct": null,
+        "repair_unnecessary_changes_avg": 0.0,
+        "avg_latency_s": 0.21,
+        "responses": 2,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "hard_violations": 0,
+        "silently_dropped": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "concessions": 0,
+        "imposed": 0,
+        "accepted_infeasible": 0
+      }
+    },
+    {
+      "unit": "School of Pharmacy",
+      "code": "SOP",
+      "source": "mock",
+      "courses": 30,
+      "scheduled": 30,
+      "unresolved": 0,
+      "metrics": {
+        "interface_compliance_pct": 100.0,
+        "hard_constraint_compliance_pct": 100.0,
+        "task_completion_pct": 100.0,
+        "alternative_validity_local_pct": null,
+        "alternative_validity_global_pct": null,
+        "repair_unnecessary_changes_avg": 0.0,
+        "avg_latency_s": 0.11,
+        "responses": 3,
+        "timeouts": 0,
+        "fallbacks": 0,
+        "hard_violations": 0,
+        "silently_dropped": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "concessions": 0,
+        "imposed": 0,
+        "accepted_infeasible": 0
+      }
+    }
+  ],
+  "events": [
+    {
+      "t": "00:03:03",
+      "kind": "info",
+      "msg": "Run run-20261204-000303 started (practice mode)"
+    },
+    {
+      "t": "00:03:03",
+      "kind": "info",
+      "msg": "Requesting schedules from 11 units"
+    },
+    {
+      "t": "00:03:05",
+      "kind": "info",
+      "msg": "CES (mock): 36/36 placed, 0 unresolved"
+    },
+    {
+      "t": "00:03:06",
+      "kind": "info",
+      "msg": "CFMA (mock): 36/36 placed, 0 unresolved"
+    },
+    {
+      "t": "00:03:12",
+      "kind": "info",
+      "msg": "CHBS (mock): 42/42 placed, 0 unresolved"
+    },
+    {
+      "t": "00:03:12",
+      "kind": "info",
+      "msg": "CHSS (mock): 37/37 placed, 0 unresolved"
+    },
+    {
+      "t": "00:03:12",
+      "kind": "info",
+      "msg": "COPA (mock): 36/36 placed, 0 unresolved"
+    },
+    {
+      "t": "00:03:12",
+      "kind": "info",
+      "msg": "COS (mock): 49/49 placed, 0 unresolved"
+    },
+    {
+      "t": "00:03:12",
+      "kind": "info",
+      "msg": "SBE (mock): 36/36 placed, 0 unresolved"
+    },
+    {
+      "t": "00:03:12",
+      "kind": "info",
+      "msg": "SOC (mock): 36/36 placed, 0 unresolved"
+    },
+    {
+      "t": "00:03:12",
+      "kind": "info",
+      "msg": "SOL (mock): 36/36 placed, 0 unresolved"
+    },
+    {
+      "t": "00:03:12",
+      "kind": "info",
+      "msg": "SOP (mock): 30/30 placed, 0 unresolved"
+    },
+    {
+      "t": "00:03:12",
+      "kind": "info",
+      "msg": "SENG (live): 38/38 placed, 0 unresolved"
+    },
+    {
+      "t": "00:03:12",
+      "kind": "warn",
+      "msg": "4 university-wide conflict(s) detected"
+    },
+    {
+      "t": "00:03:13",
+      "kind": "move",
+      "msg": "CES: LEAD-310-02 TR-1130/AF-206A -> TR-1130/BK-204 (accepted proposal)"
+    },
+    {
+      "t": "00:03:13",
+      "kind": "move",
+      "msg": "CHSS: POSC-310-01 T-1600/BK-202 -> T-1600/LL-B12 (accepted proposal)"
+    },
+    {
+      "t": "00:03:13",
+      "kind": "move",
+      "msg": "SOC: COM-212-02 MWF-1200/DT-101 -> MWF-1200/WH-116 (accepted proposal)"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "move",
+      "msg": "SOC: COM-151-03 MWF-1200/DT-104 -> MWF-1200/DT-201 (accepted proposal)"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "good",
+      "msg": "University schedule is conflict-free"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "disrupt",
+      "msg": "DISRUPTION: disruption 1: Central classroom closed for renovation {\"type\": \"room_unavailable\", \"room_id\": \"AF-202\"}"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "Affected units: CES, CHBS, CHSS, COS, SOC, SOP"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "CES: repaired \u2014 0 needed, 0 changed"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "CHBS: repaired \u2014 0 needed, 0 changed"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "CHSS: repaired \u2014 0 needed, 0 changed"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "COS: repaired \u2014 0 needed, 0 changed"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "SOC: repaired \u2014 2 needed, 2 changed"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "SOP: repaired \u2014 15 needed, 15 changed"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "0 university-wide conflict(s) detected"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "good",
+      "msg": "University schedule is conflict-free"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "disrupt",
+      "msg": "DISRUPTION: disruption 2: Enrollment surge {\"type\": \"enrollment_change\", \"course_id\": \"CPSC-230-02\", \"unit\": \"Fowler School of Engineering\", \"new_enrollment\": 32}"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "Affected units: SENG"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "SENG: repaired \u2014 1 needed, 1 changed"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "0 university-wide conflict(s) detected"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "good",
+      "msg": "University schedule is conflict-free"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "disrupt",
+      "msg": "DISRUPTION: disruption 3: Faculty member unavailable {\"type\": \"faculty_unavailable\", \"instructor_id\": \"FAC-00D738\", \"timeslot_ids\": [\"F-1300\"]}"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "Affected units: CHBS, COS"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "CHBS: repaired \u2014 1 needed, 1 changed"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "COS: repaired \u2014 1 needed, 1 changed"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "warn",
+      "msg": "1 university-wide conflict(s) detected"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "move",
+      "msg": "COS: BIOL-366L-L07 M-1900/KC-160 -> TR-1300/KC-160 (accepted proposal)"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "good",
+      "msg": "University schedule is conflict-free"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "disrupt",
+      "msg": "DISRUPTION: disruption 4: University common hour {\"type\": \"blackout\", \"days\": [\"W\"], \"start\": \"12:00\", \"end\": \"13:00\"}"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "Affected units: CES, CFMA, CHBS, CHSS, COPA, COS, SBE, SENG, SOC, SOL, SOP"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "CES: repaired \u2014 0 needed, 0 changed"
+    },
+    {
+      "t": "00:03:14",
+      "kind": "info",
+      "msg": "CFMA: repaired \u2014 1 needed, 1 changed"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "CHBS: repaired \u2014 1 needed, 1 changed"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "CHSS: repaired \u2014 4 needed, 4 changed"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "COS: repaired \u2014 0 needed, 0 changed"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "COPA: repaired \u2014 2 needed, 2 changed"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "SBE: repaired \u2014 0 needed, 0 changed"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "SOC: repaired \u2014 6 needed, 6 changed"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "SOL: repaired \u2014 0 needed, 0 changed"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "SENG: repaired \u2014 1 needed, 1 changed"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "SOP: repaired \u2014 2 needed, 2 changed"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "0 university-wide conflict(s) detected"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "good",
+      "msg": "University schedule is conflict-free"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "disrupt",
+      "msg": "DISRUPTION: disruption 5: Room capacity reduced (fire code) {\"type\": \"room_capacity_change\", \"room_id\": \"LL-B12\", \"new_capacity\": 18}"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "Affected units: CHSS"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "CHSS: repaired \u2014 4 needed, 4 changed"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "info",
+      "msg": "0 university-wide conflict(s) detected"
+    },
+    {
+      "t": "00:03:15",
+      "kind": "good",
+      "msg": "University schedule is conflict-free"
+    }
+  ]
+}

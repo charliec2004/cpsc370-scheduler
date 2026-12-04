@@ -1,0 +1,187 @@
+{
+  "metrics": {
+    "interface_compliance": 1.0,
+    "hard_constraint_compliance": 1.0,
+    "task_completion": 1.0,
+    "alternative_validity": 1.0,
+    "avg_repair_changes": 3.7142857142857144
+  },
+  "cases": [
+    {
+      "case": "01_generate_schedule",
+      "operation": "generate_schedule",
+      "status": "completed",
+      "decision": null,
+      "change_count": null,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.109
+    },
+    {
+      "case": "02_evaluate_change_shared_room",
+      "operation": "evaluate_change",
+      "status": "completed",
+      "decision": "accept",
+      "change_count": null,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.006
+    },
+    {
+      "case": "03_evaluate_change_shared_instructor",
+      "operation": "evaluate_change",
+      "status": "completed",
+      "decision": "accept",
+      "change_count": null,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.007
+    },
+    {
+      "case": "04_evaluate_change_cross_list_mismatch",
+      "operation": "evaluate_change",
+      "status": "completed",
+      "decision": "accept",
+      "change_count": null,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.008
+    },
+    {
+      "case": "05_evaluate_change_rejected_with_alternatives",
+      "operation": "evaluate_change",
+      "status": "completed",
+      "decision": "reject",
+      "change_count": null,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.004
+    },
+    {
+      "case": "06_repair_room_unavailable",
+      "operation": "repair_schedule",
+      "status": "completed",
+      "decision": null,
+      "change_count": 15,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.012
+    },
+    {
+      "case": "07_repair_enrollment_change",
+      "operation": "repair_schedule",
+      "status": "completed",
+      "decision": null,
+      "change_count": 1,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.003
+    },
+    {
+      "case": "08_repair_faculty_unavailable",
+      "operation": "repair_schedule",
+      "status": "completed",
+      "decision": null,
+      "change_count": 1,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.002
+    },
+    {
+      "case": "09_repair_blackout",
+      "operation": "repair_schedule",
+      "status": "completed",
+      "decision": null,
+      "change_count": 2,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.004
+    },
+    {
+      "case": "10_repair_room_capacity_change",
+      "operation": "repair_schedule",
+      "status": "completed",
+      "decision": null,
+      "change_count": 4,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.019
+    },
+    {
+      "case": "11_repair_escalation_room_reservation",
+      "operation": "repair_schedule",
+      "status": "completed",
+      "decision": null,
+      "change_count": 1,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.005
+    },
+    {
+      "case": "12_repair_escalation_course_must_move",
+      "operation": "repair_schedule",
+      "status": "completed",
+      "decision": null,
+      "change_count": 2,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.007
+    },
+    {
+      "case": "13_generate_impossible_capacity",
+      "operation": "generate_schedule",
+      "status": "partial",
+      "decision": null,
+      "change_count": null,
+      "unresolved": 1,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.077
+    },
+    {
+      "case": "14_generate_missing_feature",
+      "operation": "generate_schedule",
+      "status": "partial",
+      "decision": null,
+      "change_count": null,
+      "unresolved": 1,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.075
+    },
+    {
+      "case": "15_generate_faculty_always_unavailable",
+      "operation": "generate_schedule",
+      "status": "partial",
+      "decision": null,
+      "change_count": null,
+      "unresolved": 1,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.076
+    },
+    {
+      "case": "16_evaluate_room_too_small",
+      "operation": "evaluate_change",
+      "status": "completed",
+      "decision": "reject",
+      "change_count": null,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.008
+    }
+  ]
+}
