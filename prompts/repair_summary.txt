@@ -1,0 +1,8 @@
+Summarize a schedule repair for unit {unit} ({semester}) after disruptions.
+Facts:
+{facts_json}
+
+Return strict JSON:
+{{
+  "summary": "<1-2 concise, specific sentences explaining what disrupted the schedule, how many courses moved (and whether any secondary displacements were needed), and any unresolved courses>"
+}}

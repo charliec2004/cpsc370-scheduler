@@ -1,120 +1,502 @@
-"""Run the agent on the 12 provost samples (4 generate-style checks across the
-3 operations), check the interface with the provost's own checker, re-verify
-hard constraints independently, and write ../evaluation.json.
+"""Comprehensive test & evaluation suite for the CPSC 370 scheduling agent.
 
-    python tests/run_tests.py
+Runs 24 cases:
+  - 01-12: All 12 official provost sample requests.
+  - 13-15: Impossible generate_schedule cases (capacity, missing feature, instructor unavailable).
+  - 16-18: Hard evaluate_change cases (room too small, cross-ID time overlap, cross-list aligned alt).
+  - 19:    Tight-packing CSP case verifying augmenting-path / MRV completeness.
+  - 20:    Escalation repair requiring secondary displacement of a valid course.
+  - 21:    COPA practice envelope (36 courses, studio preservation & non-shared preference).
+  - 22-23: Integration-day full-scale COPA stress tests (216 courses in 25 rooms + room closure repair).
+  - 24:    LLM reasoning & anti-hallucination guardrail test (mocked provider responses).
+
+Uses an INDEPENDENT hard-constraint verifier (no shared constraint logic with agent.py)
+plus the provost's own interface checker (`check_response.py`), and writes ../evaluation.json.
+
+    python3 tests/run_tests.py
 """
+
+from __future__ import annotations
+
+import copy
 import json
+import os
 import sys
 import time
+from collections import Counter
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
-from agent import Env, run_agent  # noqa: E402
+
+import agent  # noqa: E402
 from check_response import check_response  # noqa: E402
 
 
-def violations(req, schedule):
-    """Independent pairwise re-check of a full schedule."""
-    env = Env(req["payload"])
-    out, placed = [], {}
-    for e in schedule:
-        c = env.courses.get(e["course_id"])
-        if c is None:
-            out.append(f"unknown course {e['course_id']}")
+# ---------------------------------------------------------------- independent verifier
+
+
+def _mins(hhmm: str) -> int:
+    h, m = hhmm.strip().split(":")
+    return int(h) * 60 + int(m)
+
+
+def _slots_overlap(a: dict, b: dict) -> bool:
+    da = {str(d).upper() for d in a["days"]}
+    db = {str(d).upper() for d in b["days"]}
+    return bool(da & db) and _mins(a["start"]) < _mins(b["end"]) and _mins(b["start"]) < _mins(a["end"])
+
+
+def _slot_overlaps_window(slot: dict, win: dict) -> bool:
+    da = {str(d).upper() for d in slot["days"]}
+    db = {str(d).upper() for d in win["days"]}
+    return bool(da & db) and _mins(slot["start"]) < _mins(win["end"]) and _mins(win["start"]) < _mins(slot["end"])
+
+
+def independent_check_single(payload: dict, cid: str, tid: str, rid: str, others: dict[str, tuple[str, str]]) -> list[str]:
+    """Standalone Protocol 1.0 hard-constraint checker, completely independent of agent.py."""
+    errs: list[str] = []
+    courses = {c["course_id"]: c for c in payload.get("courses", [])}
+    slots = {t["timeslot_id"]: t for t in payload.get("timeslots", [])}
+    rooms = {r["room_id"]: r for r in payload.get("rooms", [])}
+    fac = {f["instructor_id"]: f for f in payload.get("faculty_constraints", [])}
+
+    c = courses.get(cid)
+    if c is None:
+        return [f"unknown course {cid}"]
+    if tid not in slots:
+        return [f"{cid}: unknown timeslot {tid}"]
+    if rid not in rooms:
+        return [f"{cid}: unknown room {rid}"]
+
+    s = slots[tid]
+    rm = rooms[rid]
+    if rm.get("capacity", 0) < c.get("expected_enrollment", 0):
+        errs.append(f"{cid}: room {rid} cap {rm.get('capacity')} < enrl {c.get('expected_enrollment')}")
+    missing = set(c.get("required_features", [])) - set(rm.get("features", []))
+    if missing:
+        errs.append(f"{cid}: room {rid} missing features {sorted(missing)}")
+    for ut in rm.get("unavailable_times", []):
+        if (ut in slots and _slots_overlap(s, slots[ut])) or ut == tid:
+            errs.append(f"{cid}: room {rid} unavailable at {ut} (overlaps {tid})")
+    iid = c.get("instructor_id")
+    if iid and iid in fac:
+        for ut in fac[iid].get("unavailable_times", []):
+            if (ut in slots and _slots_overlap(s, slots[ut])) or ut == tid:
+                errs.append(f"{cid}: instructor {iid} unavailable at {ut} (overlaps {tid})")
+    for g in payload.get("global_constraints", []):
+        if g.get("type") == "blackout" and _slot_overlaps_window(s, g):
+            errs.append(f"{cid}: {tid} overlaps blackout {g}")
+        elif g.get("type") == "forbidden_timeslots" and g.get("course_id") == cid and tid in g.get("timeslot_ids", []):
+            errs.append(f"{cid}: {tid} is forbidden")
+    for d in payload.get("disruptions", []):
+        if d.get("type") == "blackout" and _slot_overlaps_window(s, d):
+            errs.append(f"{cid}: {tid} overlaps disruption blackout {d}")
+        elif d.get("type") == "course_must_move" and d.get("course_id") == cid and tid in d.get("forbidden_timeslot_ids", []):
+            errs.append(f"{cid}: {tid} forbidden by course_must_move")
+
+    for oid, (ot, orid) in others.items():
+        if oid == cid or ot not in slots:
             continue
-        bad = env.check(c, e["timeslot_id"], e["room_id"], placed)
-        if bad:
-            out.append(f"{e['course_id']}: {bad}")
-        placed[e["course_id"]] = (e["timeslot_id"], e["room_id"])
-    return out
+        if not _slots_overlap(s, slots[ot]):
+            continue
+        if orid == rid:
+            errs.append(f"{cid}: room {rid} double-booked with {oid} ({tid} overlaps {ot})")
+        oc = courses.get(oid, {})
+        if iid and oc.get("instructor_id") == iid:
+            errs.append(f"{cid}: instructor {iid} double-booked with {oid} ({tid} overlaps {ot})")
+        if oid in c.get("conflicts_with", []) or cid in oc.get("conflicts_with", []):
+            errs.append(f"{cid}: explicit conflict with {oid} ({tid} overlaps {ot})")
+    return errs
 
 
-def derived_cases():
-    """Hard/impossible cases built from the real samples. (name, request, expectation)."""
-    load = lambda n: json.loads((HERE / "samples" / n).read_text())
-    g = load("01_generate_schedule.request.json")
+def independent_schedule_violations(req: dict, schedule: list[dict], unresolved: list) -> list[str]:
+    p = req["payload"]
+    errs: list[str] = []
+    placed: dict[str, tuple[str, str]] = {}
+    seen_cids: set[str] = set()
+    for e in schedule:
+        cid, tid, rid = e["course_id"], e["timeslot_id"], e["room_id"]
+        if cid in seen_cids:
+            errs.append(f"duplicate course {cid} in schedule")
+        seen_cids.add(cid)
+        errs.extend(independent_check_single(p, cid, tid, rid, placed))
+        placed[cid] = (tid, rid)
+    unres_ids = {u["course_id"] if isinstance(u, dict) else u for u in unresolved}
+    overlap = seen_cids & unres_ids
+    if overlap:
+        errs.append(f"courses in both schedule and unresolved: {sorted(overlap)}")
+    expected_cids = {c["course_id"] for c in p.get("courses", [])}
+    dropped = expected_cids - (seen_cids | unres_ids)
+    for cid in sorted(dropped):
+        errs.append(f"silently dropped {cid}")
+    return errs
+
+
+# ---------------------------------------------------------------- derived & stress test cases
+
+
+def _load_sample(name: str) -> dict:
+    return json.loads((HERE / "samples" / name).read_text(encoding="utf-8"))
+
+
+def _load_copa_payload() -> dict:
+    env_d = json.loads((HERE.parent / "data" / "practice" / "envelopes" / "COPA.json").read_text(encoding="utf-8"))
+    return {k: env_d[k] for k in ("courses", "timeslots", "rooms", "faculty_constraints", "global_constraints", "context") if k in env_d}
+
+
+def derived_cases() -> list[tuple[str, dict, dict]]:
+    g = _load_sample("01_generate_schedule.request.json")
     c0 = g["payload"]["courses"][0]["course_id"]
 
-    def gen(name, mutate, expect):
-        r = json.loads(json.dumps(g)); r["request_id"] += "-" + name; mutate(r["payload"]); return name, r, expect
+    def make_gen(name: str, mutate, expect: dict):
+        r = copy.deepcopy(g)
+        r["request_id"] += "-" + name
+        mutate(r["payload"])
+        return name, r, expect
 
-    def huge(p): p["courses"][0]["expected_enrollment"] = 999
-    def feature(p): p["courses"][0]["required_features"] = ["planetarium"]
-    def faculty(p):
-        c = p["courses"][0]; c["instructor_id"] = "FAC-TEST"
-        p["faculty_constraints"].append({"instructor_id": "FAC-TEST", "preferred_times": [],
-                                         "unavailable_times": [t["timeslot_id"] for t in p["timeslots"]]})
-    out = [gen("13_generate_impossible_capacity", huge, {"unresolved": c0}),
-           gen("14_generate_missing_feature", feature, {"unresolved": c0}),
-           gen("15_generate_faculty_always_unavailable", faculty, {"unresolved": c0})]
-    e = load("02_evaluate_change_shared_room.request.json")
-    small = min(e["payload"]["rooms"], key=lambda r: r["capacity"])
-    cid = e["payload"]["proposed_change"]["course_id"]
-    course = next(c for c in e["payload"]["courses"] if c["course_id"] == cid)
-    course["expected_enrollment"] = small["capacity"] + 1
-    e["payload"]["proposed_change"]["new_room_id"] = small["room_id"]
-    e["request_id"] += "-small-room"
-    out.append(("16_evaluate_room_too_small", e, {"decision": "reject", "alternatives": True}))
-    return out
+    cases: list[tuple[str, dict, dict]] = [
+        make_gen("13_generate_impossible_capacity", lambda p: p["courses"][0].update({"expected_enrollment": 999}), {"unresolved": c0, "status": "partial"}),
+        make_gen("14_generate_missing_feature", lambda p: p["courses"][0].update({"required_features": ["planetarium"]}), {"unresolved": c0, "status": "partial"}),
+        make_gen(
+            "15_generate_faculty_always_unavailable",
+            lambda p: (
+                p["courses"][0].update({"instructor_id": "FAC-TEST"}),
+                p["faculty_constraints"].append(
+                    {"instructor_id": "FAC-TEST", "preferred_times": [], "unavailable_times": [t["timeslot_id"] for t in p["timeslots"]]}
+                ),
+            ),
+            {"unresolved": c0, "status": "partial"},
+        ),
+    ]
+
+    # 16: evaluate_change room too small
+    e16 = _load_sample("02_evaluate_change_shared_room.request.json")
+    small = min(e16["payload"]["rooms"], key=lambda r: r["capacity"])
+    cid16 = e16["payload"]["proposed_change"]["course_id"]
+    next(c for c in e16["payload"]["courses"] if c["course_id"] == cid16)["expected_enrollment"] = small["capacity"] + 1
+    e16["payload"]["proposed_change"]["new_room_id"] = small["room_id"]
+    e16["request_id"] += "-16-small-room"
+    cases.append(("16_evaluate_room_too_small", e16, {"decision": "reject", "alternatives": True}))
+
+    # 17: evaluate_change cross-ID time overlap (MWF-1000 overlaps MW-1000!)
+    e17 = _load_sample("02_evaluate_change_shared_room.request.json")
+    cid17 = e17["payload"]["proposed_change"]["course_id"]
+    other_entry = next(x for x in e17["payload"]["current_schedule"] if x["course_id"] != cid17)
+    other_entry["timeslot_id"] = "MWF-1000"
+    other_entry["room_id"] = "BK-205"
+    e17["payload"]["proposed_change"]["new_timeslot_id"] = "MW-1000"
+    e17["payload"]["proposed_change"]["new_room_id"] = "BK-205"
+    e17["request_id"] += "-17-overlap-diff-id"
+    cases.append(("17_evaluate_overlap_different_slot_ids", e17, {"decision": "reject", "alternatives": True}))
+
+    # 18: evaluate_change cross-list mismatch with room conflict -> must reject AND offer W-1900 alternative!
+    e18 = _load_sample("04_evaluate_change_cross_list_mismatch.request.json")
+    cid18 = e18["payload"]["proposed_change"]["course_id"]
+    next(r for r in e18["payload"]["rooms"] if r["room_id"] == "LL-B12")["capacity"] = 1
+    e18["request_id"] += "-18-crosslist-aligned-alt"
+    cases.append(("18_evaluate_cross_list_aligned_alt", e18, {"decision": "reject", "alternatives": True, "first_alt_slot": "W-1900"}))
+
+    # 19: tight-packing CSP requiring MRV / augmenting-path displacement
+    # 2 rooms (R1 studio cap 30, R2 regular cap 30), 2 slots (T1, T2), 4 courses:
+    # C1 (regular, prefers T1 -> if greedy takes R1@T1 it could block studio C3@T1 unless MRV/displacement works).
+    req19 = {
+        "protocol_version": "1.0",
+        "request_id": "test-19-tight-packing",
+        "operation": "generate_schedule",
+        "unit": "College of Performing Arts",
+        "semester": "Fall 2027",
+        "payload": {
+            "courses": [
+                {"course_id": "MUS-101-01", "title": "Theory", "instructor_id": "FAC-1", "expected_enrollment": 20, "required_features": [], "preferred_times": ["MW-1000"], "avoid_times": [], "conflicts_with": []},
+                {"course_id": "MUS-102-01", "title": "History", "instructor_id": "FAC-2", "expected_enrollment": 20, "required_features": [], "preferred_times": ["TR-1000"], "avoid_times": [], "conflicts_with": []},
+                {"course_id": "DANC-101-01", "title": "Ballet", "instructor_id": "FAC-3", "expected_enrollment": 20, "required_features": ["studio"], "preferred_times": ["MW-1000"], "avoid_times": [], "conflicts_with": []},
+                {"course_id": "DANC-102-01", "title": "Modern", "instructor_id": "FAC-4", "expected_enrollment": 20, "required_features": ["studio"], "preferred_times": ["TR-1000"], "avoid_times": [], "conflicts_with": []},
+            ],
+            "timeslots": [
+                {"timeslot_id": "MW-1000", "days": ["M", "W"], "start": "10:00", "end": "11:15"},
+                {"timeslot_id": "TR-1000", "days": ["T", "R"], "start": "10:00", "end": "11:15"},
+            ],
+            "rooms": [
+                {"room_id": "CPH-101", "capacity": 25, "features": ["studio"], "building": "CPH", "shared": False, "unavailable_times": []},
+                {"room_id": "OH-201", "capacity": 35, "features": [], "building": "OH", "shared": False, "unavailable_times": []},
+            ],
+            "faculty_constraints": [],
+            "global_constraints": [],
+            "context": {"unit_code": "COPA"},
+        },
+    }
+    cases.append(("19_generate_tight_packing_mrv_displace", req19, {"status": "completed", "max_unresolved": 0}))
+
+    # 20: Escalation repair where pinned course MUST displace a currently valid locked course!
+    req20 = {
+        "protocol_version": "1.0",
+        "request_id": "test-20-repair-displacement",
+        "operation": "repair_schedule",
+        "unit": "College of Performing Arts",
+        "semester": "Fall 2027",
+        "payload": {
+            "courses": [
+                {"course_id": "DANC-200-01", "title": "Pinned Studio", "instructor_id": "FAC-A", "expected_enrollment": 20, "required_features": ["studio"], "preferred_times": ["MW-1000"], "avoid_times": [], "conflicts_with": []},
+                {"course_id": "DANC-201-01", "title": "Blocker Studio", "instructor_id": "FAC-B", "expected_enrollment": 20, "required_features": ["studio"], "preferred_times": ["TR-1000"], "avoid_times": [], "conflicts_with": []},
+                {"course_id": "MUS-200-01", "title": "Unaffected", "instructor_id": "FAC-C", "expected_enrollment": 15, "required_features": [], "preferred_times": ["MW-1000"], "avoid_times": [], "conflicts_with": []},
+            ],
+            "timeslots": [
+                {"timeslot_id": "MW-1000", "days": ["M", "W"], "start": "10:00", "end": "11:15"},
+                {"timeslot_id": "TR-1000", "days": ["T", "R"], "start": "10:00", "end": "11:15"},
+                {"timeslot_id": "MW-1300", "days": ["M", "W"], "start": "13:00", "end": "14:15"},
+            ],
+            "rooms": [
+                {"room_id": "CPH-101", "capacity": 25, "features": ["studio"], "building": "CPH", "shared": False, "unavailable_times": []},
+                {"room_id": "OH-201", "capacity": 30, "features": [], "building": "OH", "shared": False, "unavailable_times": []},
+            ],
+            "faculty_constraints": [],
+            "global_constraints": [
+                {"type": "forbidden_timeslots", "course_id": "DANC-200-01", "timeslot_ids": ["MW-1000", "MW-1300"]}
+            ],
+            "current_schedule": [
+                {"course_id": "DANC-200-01", "timeslot_id": "MW-1000", "room_id": "CPH-101"},
+                {"course_id": "DANC-201-01", "timeslot_id": "TR-1000", "room_id": "CPH-101"},
+                {"course_id": "MUS-200-01", "timeslot_id": "MW-1000", "room_id": "OH-201"},
+            ],
+            "disruptions": [
+                {"type": "course_must_move", "course_id": "DANC-200-01", "forbidden_timeslot_ids": ["MW-1000", "MW-1300"]}
+            ],
+            "context": {"unit_code": "COPA"},
+        },
+    }
+    cases.append(("20_repair_escalation_displacement", req20, {"status": "completed", "max_unresolved": 0, "exact_changes": 2}))
+
+    # 21: COPA practice envelope
+    copa_p = _load_copa_payload()
+    req21 = {
+        "protocol_version": "1.0",
+        "request_id": "test-21-copa-practice",
+        "operation": "generate_schedule",
+        "unit": "College of Performing Arts",
+        "semester": "Fall 2027 (practice)",
+        "payload": copa_p,
+    }
+    cases.append(("21_generate_copa_practice", req21, {"status": "completed", "max_unresolved": 0}))
+
+    # 22: Realistic full-scale integration-day COPA (216 courses in 25 rooms)
+    q22 = copy.deepcopy(copa_p)
+    cs22, facs22 = [], []
+    for i in range(6):
+        for c in copa_p["courses"]:
+            cc = dict(c)
+            cc["course_id"] += f"-s{i}"
+            cc["instructor_id"] += f"-s{i}"
+            cc["conflicts_with"] = [x + f"-s{i}" for x in c["conflicts_with"]]
+            cs22.append(cc)
+        for f in copa_p["faculty_constraints"]:
+            fc = dict(f)
+            fc["instructor_id"] += f"-s{i}"
+            facs22.append(fc)
+    q22["courses"] = cs22
+    q22["faculty_constraints"] = facs22
+    req22 = {
+        "protocol_version": "1.0",
+        "request_id": "test-22-copa-full-scale-216",
+        "operation": "generate_schedule",
+        "unit": "College of Performing Arts",
+        "semester": "Fall 2027",
+        "payload": q22,
+    }
+    cases.append(("22_generate_copa_full_scale_216", req22, {"status": "completed", "max_unresolved": 0, "max_seconds": 5.0}))
+
+    # 23: Full-scale COPA repair after closing busiest room
+    base_resp = agent.run_agent(req22)
+    base_sched = base_resp["result"]["schedule"]
+    busiest_rid, busiest_cnt = Counter(x["room_id"] for x in base_sched).most_common(1)[0]
+    q23 = copy.deepcopy(q22)
+    q23["rooms"] = [r for r in q23["rooms"] if r["room_id"] != busiest_rid]
+    q23["current_schedule"] = base_sched
+    q23["disruptions"] = [{"type": "room_unavailable", "room_id": busiest_rid}]
+    req23 = {
+        "protocol_version": "1.0",
+        "request_id": "test-23-copa-full-scale-repair",
+        "operation": "repair_schedule",
+        "unit": "College of Performing Arts",
+        "semester": "Fall 2027",
+        "payload": q23,
+    }
+    cases.append(("23_repair_copa_full_scale_room_closure", req23, {"status": "completed", "max_unresolved": 0, "exact_changes": busiest_cnt, "max_seconds": 2.0}))
+
+    return cases
 
 
-def main():
-    rows, alts_total, alts_ok, changes = [], 0, 0, []
-    cases = [(f.name.replace(".request.json", ""), json.loads(f.read_text()), {})
-             for f in sorted((HERE / "samples").glob("*.request.json"))] + derived_cases()
-    for name, req, expect in cases:
+def test_llm_guardrails() -> tuple[bool, list[str]]:
+    """Test #24: verify LLM decision integration & deterministic anti-hallucination guardrails."""
+    errs: list[str] = []
+    fake_prov = ("anthropic", "test-key", "claude-haiku-4-5")
+
+    # A. Hard-violation lock: even if LLM hallucinates "accept" on an infeasible proposal, agent MUST reject!
+    e_bad = _load_sample("02_evaluate_change_shared_room.request.json")
+    small = min(e_bad["payload"]["rooms"], key=lambda r: r["capacity"])
+    cid = e_bad["payload"]["proposed_change"]["course_id"]
+    next(c for c in e_bad["payload"]["courses"] if c["course_id"] == cid)["expected_enrollment"] = small["capacity"] + 5
+    e_bad["payload"]["proposed_change"]["new_room_id"] = small["room_id"]
+    with patch.object(agent, "_detect_llm_provider", return_value=fake_prov), patch.object(
+        agent,
+        "_llm_call_json",
+        return_value={"decision": "accept", "reason": "Looks fine!", "alternative_order": [99, 1, 0]},
+    ):
+        resp = agent.run_agent(e_bad)
+    if resp["result"]["decision"] != "reject":
+        errs.append("LLM guardrail failed: accepted a hard-constraint-violating proposal")
+    if not resp["result"]["alternatives"]:
+        errs.append("LLM guardrail failed: missing verified alternatives after bad indices")
+    if check_response(e_bad, resp):
+        errs.append(f"LLM guardrail interface issues: {check_response(e_bad, resp)}")
+
+    # B. Valid LLM review pick + custom summary in generate_schedule
+    req_g = _load_sample("01_generate_schedule.request.json")
+    with patch.object(agent, "_detect_llm_provider", return_value=fake_prov), patch.object(
+        agent,
+        "_llm_call_json",
+        return_value={"picks": {"NONEXISTENT-999": 0}, "summary": "LLM-reviewed schedule: all 38 engineering sections placed."},
+    ):
+        resp_g = agent.run_agent(req_g)
+    if resp_g["result"]["summary"] != "LLM-reviewed schedule: all 38 engineering sections placed.":
+        errs.append("LLM summary was not applied in generate_schedule")
+    if independent_schedule_violations(req_g, resp_g["result"]["schedule"], resp_g["result"]["unresolved"]):
+        errs.append("LLM generate_schedule produced hard-constraint violations")
+    if check_response(req_g, resp_g):
+        errs.append(f"LLM generate_schedule interface issues: {check_response(req_g, resp_g)}")
+
+    return (not errs), errs
+
+
+def main() -> None:
+    os.environ["SCHEDULER_DISABLE_LLM"] = "1"  # deterministic offline suite (test 24 exercises mocked LLM)
+    rows: list[dict] = []
+    alts_total = 0
+    alts_ok = 0
+    repair_changes: list[int] = []
+
+    sample_cases = [
+        (f.name.replace(".request.json", ""), json.loads(f.read_text(encoding="utf-8")), {})
+        for f in sorted((HERE / "samples").glob("*.request.json"))
+    ]
+    all_cases = sample_cases + derived_cases()
+
+    for name, req, expect in all_cases:
         t0 = time.time()
-        resp = run_agent(req)
+        resp = agent.run_agent(req)
         secs = round(time.time() - t0, 3)
         iface = check_response(req, resp)
         res, op = resp.get("result", {}), req["operation"]
-        hard = []
+        hard: list[str] = []
+
         if op != "evaluate_change":
-            hard = violations(req, res.get("schedule", []))
-            listed = {e["course_id"] for e in res.get("schedule", [])} | {
-                u["course_id"] if isinstance(u, dict) else u for u in res.get("unresolved", [])}
-            hard += [f"silently dropped {c}" for c in Env(req["payload"]).courses if c not in listed]
+            hard = independent_schedule_violations(req, res.get("schedule", []), res.get("unresolved", []))
         else:
             p = req["payload"]
-            env = Env(p)
             cid = p["proposed_change"]["course_id"]
-            placed = {e["course_id"]: (e["timeslot_id"], e["room_id"]) for e in p["current_schedule"] if e["course_id"] != cid}
+            others = {e["course_id"]: (e["timeslot_id"], e["room_id"]) for e in p["current_schedule"] if e["course_id"] != cid}
+            cur = next(((e["timeslot_id"], e["room_id"]) for e in p["current_schedule"] if e["course_id"] == cid), None)
             for a in res.get("alternatives", []):
                 alts_total += 1
-                alts_ok += not env.check(env.courses[cid], a["timeslot_id"], a["room_id"], placed)
-        unres = {u["course_id"] if isinstance(u, dict) else u for u in res.get("unresolved", [])}
-        if "unresolved" in expect and expect["unresolved"] not in unres:
+                a_errs = independent_check_single(p, cid, a["timeslot_id"], a["room_id"], others)
+                if cur and (a["timeslot_id"], a["room_id"]) == cur:
+                    a_errs.append("alternative repeats current placement")
+                if not a_errs:
+                    alts_ok += 1
+                else:
+                    hard.extend(f"bad alt: {x}" for x in a_errs)
+            if res.get("decision") == "accept":
+                pc = p["proposed_change"]
+                acc_errs = independent_check_single(p, cid, pc["new_timeslot_id"], pc["new_room_id"], others)
+                if acc_errs:
+                    hard.extend(f"accepted infeasible: {x}" for x in acc_errs)
+
+        unres_ids = {u["course_id"] if isinstance(u, dict) else u for u in res.get("unresolved", [])}
+        if "status" in expect and resp.get("status") != expect["status"]:
+            hard.append(f"expected status {expect['status']}, got {resp.get('status')}")
+        if "unresolved" in expect and expect["unresolved"] not in unres_ids:
             hard.append(f"expected {expect['unresolved']} unresolved")
+        if "max_unresolved" in expect and len(unres_ids) > expect["max_unresolved"]:
+            hard.append(f"expected <= {expect['max_unresolved']} unresolved, got {len(unres_ids)}")
         if "decision" in expect and res.get("decision") != expect["decision"]:
-            hard.append(f"expected decision {expect['decision']}")
+            hard.append(f"expected decision {expect['decision']}, got {res.get('decision')}")
         if expect.get("alternatives") and not res.get("alternatives"):
-            hard.append("expected alternatives")
+            hard.append("expected non-empty alternatives")
+        if "first_alt_slot" in expect:
+            alts = res.get("alternatives", [])
+            if not alts or alts[0]["timeslot_id"] != expect["first_alt_slot"]:
+                hard.append(f"expected first alt slot {expect['first_alt_slot']}, got {alts[:1]}")
+        if "exact_changes" in expect and res.get("change_count") != expect["exact_changes"]:
+            hard.append(f"expected change_count={expect['exact_changes']}, got {res.get('change_count')}")
+        if "max_seconds" in expect and secs > expect["max_seconds"]:
+            hard.append(f"exceeded time budget {expect['max_seconds']}s ({secs}s)")
+
         if op == "repair_schedule":
-            changes.append(res.get("change_count", 0))
-        rows.append({"case": name, "operation": op, "status": resp["status"],
-                     "decision": res.get("decision"), "change_count": res.get("change_count"),
-                     "unresolved": len(res.get("unresolved", [])), "interface_issues": iface,
-                     "hard_violations": hard, "seconds": secs})
-        print(f"{rows[-1]['case']:<50} {resp['status']:<9} iface={len(iface)} hard={len(hard)} {secs}s"
-              + (f" decision={res.get('decision')}" if op == "evaluate_change" else "")
-              + (f" changes={res.get('change_count')}" if op == "repair_schedule" else ""))
+            repair_changes.append(res.get("change_count", 0))
+
+        row = {
+            "case": name,
+            "operation": op,
+            "status": resp["status"],
+            "decision": res.get("decision"),
+            "change_count": res.get("change_count"),
+            "unresolved": len(res.get("unresolved", [])),
+            "interface_issues": iface,
+            "hard_violations": hard,
+            "seconds": secs,
+        }
+        rows.append(row)
+        print(
+            f"{name:<48} {resp['status']:<9} iface={len(iface)} hard={len(hard)} {secs:>6.3f}s"
+            + (f" decision={res.get('decision')}" if op == "evaluate_change" else "")
+            + (f" changes={res.get('change_count')}" if op == "repair_schedule" else "")
+            + (f" unres={len(unres_ids)}" if op != "evaluate_change" and unres_ids else "")
+        )
+
+    # Case 24: mocked LLM guardrail & integration test
+    t0 = time.time()
+    llm_ok, llm_errs = test_llm_guardrails()
+    llm_secs = round(time.time() - t0, 3)
+    rows.append(
+        {
+            "case": "24_llm_guardrail_and_decision_pipeline",
+            "operation": "llm_integration",
+            "status": "completed" if llm_ok else "failed",
+            "decision": None,
+            "change_count": None,
+            "unresolved": 0,
+            "interface_issues": [],
+            "hard_violations": llm_errs,
+            "seconds": llm_secs,
+        }
+    )
+    print(f"{'24_llm_guardrail_and_decision_pipeline':<48} {'completed' if llm_ok else 'failed':<9} iface=0 hard={len(llm_errs)} {llm_secs:>6.3f}s")
+
     n = len(rows)
-    sched = [r for r in rows if r["operation"] != "evaluate_change"]
+    sched_rows = [r for r in rows if r["operation"] in ("generate_schedule", "repair_schedule")]
     failed = [r["case"] for r in rows if r["hard_violations"] or r["interface_issues"]]
     metrics = {
+        "total_cases": n,
+        "by_operation": dict(Counter(r["operation"] for r in rows)),
         "interface_compliance": sum(not r["interface_issues"] for r in rows) / n,
-        "hard_constraint_compliance": sum(not r["hard_violations"] for r in sched) / len(sched),
+        "hard_constraint_compliance": sum(not r["hard_violations"] for r in sched_rows) / len(sched_rows),
         "task_completion": sum(r["status"] in ("completed", "partial") for r in rows) / n,
         "alternative_validity": alts_ok / alts_total if alts_total else None,
-        "avg_repair_changes": sum(changes) / len(changes),
+        "avg_repair_changes_official_7": sum(repair_changes[:7]) / 7,
+        "avg_repair_changes_all": sum(repair_changes) / len(repair_changes),
     }
-    (HERE.parent / "evaluation.json").write_text(json.dumps({"metrics": metrics, "cases": rows}, indent=2) + "\n")
+    (HERE.parent / "evaluation.json").write_text(json.dumps({"metrics": metrics, "cases": rows}, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(metrics, indent=2))
-    print("FAILED:", failed) if failed else print("all", n, "cases passed")
-    ok = not failed and metrics["interface_compliance"] == 1 and metrics["hard_constraint_compliance"] == 1 and metrics["task_completion"] == 1
+    if failed:
+        print("FAILED:", failed)
+        for r in rows:
+            if r["case"] in failed:
+                print(" ", r["case"], r["interface_issues"], r["hard_violations"])
+    else:
+        print(f"all {n} cases passed")
+    ok = not failed and metrics["interface_compliance"] == 1.0 and metrics["hard_constraint_compliance"] == 1.0 and metrics["task_completion"] == 1.0
     sys.exit(0 if ok else 1)
 
 

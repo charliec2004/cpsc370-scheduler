@@ -1,0 +1,19 @@
+Evaluate a coordinator's proposed move for unit {unit} ({semester}).
+Facts:
+{facts_json}
+
+Verified feasible alternatives (index 0..N-1; each is hard-constraint valid and avoids the contested resource):
+{alternatives_json}
+
+Rules:
+- If "hard_violation" is non-null, you MUST set "decision": "reject".
+- If "is_cross_list_mismatch" is true and "hard_violation" is null, prefer "accept" so the cross-listed sections stay aligned.
+- If "hard_violation" is null and "in_avoid_times" is true and verified non-avoid alternatives exist, set "decision": "reject" and name the avoid_times preference.
+- Otherwise, accept reasonable low-impact moves to cooperate with other units.
+
+Return strict JSON:
+{{
+  "decision": "accept" or "reject",
+  "reason": "<1-2 concise sentences naming the exact constraint or preference>",
+  "alternative_order": [<0-based indices of verified alternatives from best to worst>]
+}}

@@ -1,0 +1,12 @@
+Review the generated schedule for unit {unit} ({semester}).
+Summary facts: {facts_json}
+
+Candidate soft-preference trade-offs (each option is already verified feasible):
+{candidates_json}
+
+Return strict JSON:
+{{
+  "picks": {{"<course_id>": <0-based index into that course's options>}},
+  "summary": "<1-2 concise, specific sentences for a dean summarizing coverage, preference fit, shared-room avoidance, and any compromises or unresolved courses>"
+}}
+Only include a course_id in "picks" if you want to override index 0 with another verified option from its list.

@@ -1,55 +1,81 @@
-# CPSC 370 Final Project: unit scheduling agent
+# CPSC 370 Final Project: Academic-Unit Scheduling Agent (COPA)
 
-This is a unit agent for the CPSC 370 provost (Protocol 1.0). It needs **Python 3.9+ only**: no pip installs and no API key.
-Design details are in [agent_design.md](agent_design.md); test results are in [evaluation.json](evaluation.json).
+**Team:** Auctioneers · **Unit:** College of Performing Arts (`COPA`) · **Protocol:** 1.0 (Spec v1.1)
 
-## Integration day
+A fast, hybrid neuro-symbolic unit scheduling agent for the CPSC 370 provost orchestrator. Requires **Python 3.9+ only**—zero pip installs required; optional multi-provider LLM reasoning (Anthropic, OpenAI, Gemini, or local Ollama) uses the standard library.
 
-```bash
-./run.sh SENG http://<instructor-ip>:8370
-```
+- Detailed architecture, algorithms, and reflection: [agent_design.md](agent_design.md)
+- Offline 24-case evaluation results: [evaluation.json](evaluation.json)
+- Milestone 5 live practice metrics (COPA): [evidence/practice_run_metrics.json](evidence/practice_run_metrics.json)
 
-Replace SENG with your unit code. On Windows, run `py student_kit/connect.py --unit SENG --team "Auctioneers" --agent agent.py --provost http://<instructor-ip>:8370` instead.
-Keep the terminal open and the laptop awake. If you get disconnected, rerun the same command.
-
-## Practice on your laptop
-
-Requires Docker Desktop, running.
+## Integration Day (Connect to Instructor Provost)
 
 ```bash
-docker compose up     # terminal 1: dashboard at http://localhost:8370
-./run.sh SENG         # terminal 2
+./run.sh COPA http://<instructor-ip>:8370
 ```
 
-Click **Start run** on the dashboard. Results land in `outputs/<run-id>/`; `metrics.json` is the Milestone 5 file.
+Replace `COPA` if running for another unit code. On Windows:
 
-## Optional `.env` (git-ignored)
+```powershell
+py student_kit/connect.py --unit COPA --team "Auctioneers" --agent agent.py --provost http://<instructor-ip>:8370
+```
 
-Copy `.env.example` to `.env`, then set:
-- `TEAM_NAME`: the name shown on the dashboard (default `Auctioneers`).
-- `ANTHROPIC_API_KEY`: optional. When set, Claude writes the summaries and rejection explanations. Every scheduling decision is the same with or without it.
+Keep the terminal open and the laptop awake until the instructor ends the run. If disconnected, rerun the same command.
 
-## Tests
+## Practice Locally (Docker Provost)
 
-Run `tests/run_tests.py` with Python. It covers 16 cases: the 12 real provost samples plus 4 hard ones (impossible capacity, missing feature, an instructor never available, and a proposal into a room that is too small). Each response goes through the provost's own interface checker, and every schedule and alternative is checked again against all hard constraints. The script writes `evaluation.json`.
+Requires Docker Desktop running:
 
-| Metric | Result | Target |
-|---|---|---|
-| Interface compliance | 100% | 100% |
-| Hard-constraint compliance | 100% | 100% |
-| Task completion | 100% | ≥90% |
-| Alternative validity | 100% | ≥90% |
-| Repair changes (avg) | 3.7, same as the reference agent on all 7 repairs | lower is better |
+```bash
+docker compose up         # terminal 1: dashboard at http://localhost:8370
+./run.sh COPA             # terminal 2: connects our agent as COPA
+```
 
-**Live practice run** (`evidence/practice_run_metrics.json`): as SENG against the real provost container, all 412 university courses were scheduled. SENG scored 100% on interface, hard constraints and completion, with 0 violations, 0 silently dropped courses and 0 unnecessary repair changes.
+Open `http://localhost:8370` and click **Start run**. Run outputs are written to `outputs/<run-id>/` (`metrics.json` is the Milestone 5 artifact). If port `8370` is busy, run `PROVOST_HOST_PORT=8371 docker compose up` and `./run.sh COPA http://localhost:8371`.
 
-## Layout
+## Optional LLM Configuration (`.env`, git-ignored)
 
-| Path | What |
+Copy `.env.example` to `.env` and configure any supported provider:
+
+- `TEAM_NAME`: dashboard team name (default `Auctioneers`).
+- `ANTHROPIC_API_KEY` (`claude-haiku-4-5`), `OPENAI_API_KEY` (`gpt-4o-mini`), `GEMINI_API_KEY` (`gemini-2.5-flash`), or `OLLAMA_HOST` (`llama3.2`).
+
+When configured, the LLM reviews close soft-preference trade-offs among verified feasible candidates, evaluates borderline `evaluate_change` proposals, ranks verified alternatives, and authors dean/coordinator explanations. Every LLM output is strictly bounded by the deterministic hard-constraint checker (and a 12 s timeout), with automatic fallback to deterministic policies if no key is set or an API call fails.
+
+## Tests & Benchmarks
+
+```bash
+python3 tests/run_tests.py
+```
+
+Runs **24 test cases** verified by both the provost's own interface checker (`student_kit/check_response.py`) and an **independent** hard-constraint checker, writing `evaluation.json`:
+
+- `01–12`: All 12 official provost sample requests (`generate_schedule`, `evaluate_change`, `repair_schedule`, escalations).
+- `13–15`: Impossible `generate_schedule` cases (capacity overflow, missing feature, always-unavailable instructor).
+- `16–18`: Hard `evaluate_change` cases (room too small, cross-ID timeslot overlap `MWF-1000` vs `MW-1000`, cross-list rejection offering aligned partner-timeslot alternative).
+- `19–20`: Tight-packing CSP completeness and escalation repair requiring secondary displacement of a locked course.
+- `21–23`: COPA practice envelope (36 courses), full integration-day scale COPA (**216 courses in 25 rooms**, 0 unresolved in **0.65 s**), and closing its busiest room (18 courses moved, **0 unnecessary changes**, in **0.024 s**).
+- `24`: Mocked LLM pipeline & anti-hallucination guardrail test.
+
+| Metric | Offline Suite (24 cases) | Live COPA Practice Run | Spec Target |
+|---|---:|---:|---:|
+| Interface compliance | **100%** | **100%** | 100% |
+| Hard-constraint compliance | **100%** | **100%** (0 violations) | 100% |
+| Task completion | **100%** | **100%** (36/36) | ≥ 90% |
+| Alternative validity | **100%** | N/A (0 conflicts/concessions) | ≥ 90% |
+| Repair stability (unnecessary changes) | **0** on all official 7 (avg 3.71 moves) | **0.0** | Lower is better |
+
+## Repository Layout
+
+| Path | Purpose |
 |---|---|
-| `agent.py` | `run_agent(request) -> dict`, the whole agent |
-| `prompts/system.txt` | LLM system prompt (used only with a key) |
-| `run.sh` | Connect to a provost |
-| `student_kit/` | Course connector and interface checker (unchanged copies) |
-| `docker-compose.yml`, `data/practice/` | Practice provost (copied from the course repo) |
-| `tests/` | Test runner and sample requests |
+| `agent.py` | `run_agent(request) -> dict`: bitmask constraint engine, MRV + displacement solver, LLM layer |
+| `config/preferences.json` | Tunable soft-preference weights, solver budgets, and LLM timeouts |
+| `prompts/` | Structured JSON prompts (`system.txt`, `generate_review.txt`, `evaluate_change.txt`, `repair_summary.txt`) |
+| `requirements.txt` | Dependency note (Python 3.9+ standard library only) |
+| `tests/` | 24-case test runner (`run_tests.py`), independent checker, and sample requests |
+| `evaluation.json` | Quantitative evaluation metrics from the 24-case test suite |
+| `evidence/practice_run_metrics.json` | Milestone 5 `metrics.json` from live COPA run against Docker provost |
+| `data/` | Practice envelopes (`data/practice/`) and historical data provenance (`data/README.md`) |
+| `student_kit/` | Unchanged course connector (`connect.py`) and interface checker (`check_response.py`) |
+| `run.sh`, `docker-compose.yml` | One-command connector and local practice provost setup |

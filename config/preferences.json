@@ -1,0 +1,29 @@
+{
+  "description": "Soft-preference weights for the CPSC 370 academic-unit scheduling agent (tuned for COPA studio/room preservation and low cross-unit contention).",
+  "weights": {
+    "base": 0.50,
+    "course_preferred_time": 0.30,
+    "cross_list_preferred_bonus": 0.06,
+    "faculty_preferred_time": 0.14,
+    "avoid_time_penalty": -0.40,
+    "non_shared_room_bonus": 0.06,
+    "extra_feature_penalty": -0.05,
+    "tight_capacity_bonus": 0.03,
+    "capacity_slack_scale": 12.0,
+    "faculty_compact_bonus": 0.02,
+    "faculty_large_gap_penalty": -0.02,
+    "same_program_level_conflict_penalty": -0.015
+  },
+  "solver": {
+    "max_displacement_depth": 3,
+    "displacement_branch_limit": 24,
+    "local_search_seconds": 0.4,
+    "repair_search_seconds": 3.0,
+    "generate_search_seconds": 5.0,
+    "max_alternatives": 4
+  },
+  "llm": {
+    "timeout_seconds": 12,
+    "max_review_courses": 8
+  }
+}
