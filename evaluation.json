@@ -1,10 +1,10 @@
 {
   "metrics": {
-    "total_cases": 30,
+    "total_cases": 32,
     "by_operation": {
-      "generate_schedule": 10,
+      "generate_schedule": 11,
       "evaluate_change": 8,
-      "repair_schedule": 10,
+      "repair_schedule": 11,
       "llm_integration": 1,
       "edge_cases": 1
     },
@@ -13,7 +13,7 @@
     "task_completion": 1.0,
     "alternative_validity": 1.0,
     "avg_repair_changes_official_7": 3.7142857142857144,
-    "avg_repair_changes_all": 5.7
+    "avg_repair_changes_all": 6.2727272727272725
   },
   "cases": [
     {
@@ -25,7 +25,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.024
+      "seconds": 0.041
     },
     {
       "case": "02_evaluate_change_shared_room",
@@ -36,7 +36,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.012
+      "seconds": 0.009
     },
     {
       "case": "03_evaluate_change_shared_instructor",
@@ -58,7 +58,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.012
+      "seconds": 0.009
     },
     {
       "case": "05_evaluate_change_rejected_with_alternatives",
@@ -69,7 +69,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.011
+      "seconds": 0.004
     },
     {
       "case": "06_repair_room_unavailable",
@@ -80,7 +80,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.007
+      "seconds": 0.005
     },
     {
       "case": "07_repair_enrollment_change",
@@ -91,7 +91,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.003
+      "seconds": 0.008
     },
     {
       "case": "08_repair_faculty_unavailable",
@@ -102,7 +102,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.005
+      "seconds": 0.014
     },
     {
       "case": "09_repair_blackout",
@@ -113,7 +113,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.003
+      "seconds": 0.011
     },
     {
       "case": "10_repair_room_capacity_change",
@@ -124,7 +124,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.005
+      "seconds": 0.007
     },
     {
       "case": "11_repair_escalation_room_reservation",
@@ -135,7 +135,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.005
+      "seconds": 0.006
     },
     {
       "case": "12_repair_escalation_course_must_move",
@@ -146,7 +146,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.004
+      "seconds": 0.006
     },
     {
       "case": "13_generate_impossible_capacity",
@@ -157,7 +157,7 @@
       "unresolved": 1,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.02
+      "seconds": 0.035
     },
     {
       "case": "14_generate_missing_feature",
@@ -168,7 +168,7 @@
       "unresolved": 1,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.034
+      "seconds": 0.029
     },
     {
       "case": "15_generate_faculty_always_unavailable",
@@ -179,7 +179,7 @@
       "unresolved": 1,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.025
+      "seconds": 0.027
     },
     {
       "case": "16_evaluate_room_too_small",
@@ -190,7 +190,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.011
+      "seconds": 0.009
     },
     {
       "case": "17_evaluate_overlap_different_slot_ids",
@@ -201,7 +201,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.012
+      "seconds": 0.007
     },
     {
       "case": "18_evaluate_cross_list_aligned_alt",
@@ -212,7 +212,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.01
+      "seconds": 0.006
     },
     {
       "case": "19_generate_tight_packing_mrv_displace",
@@ -234,7 +234,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.001
+      "seconds": 0.004
     },
     {
       "case": "21_generate_copa_practice",
@@ -245,7 +245,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.015
+      "seconds": 0.014
     },
     {
       "case": "22_generate_copa_full_scale_216",
@@ -256,7 +256,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.204
+      "seconds": 0.166
     },
     {
       "case": "23_repair_copa_full_scale_room_closure",
@@ -267,7 +267,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.062
+      "seconds": 0.054
     },
     {
       "case": "25_generate_intra_unit_cross_list",
@@ -289,7 +289,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.015
+      "seconds": 0.011
     },
     {
       "case": "27_evaluate_multi_violation_diagnostics",
@@ -300,7 +300,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.028
+      "seconds": 0.008
     },
     {
       "case": "28_generate_extreme_504_courses",
@@ -311,7 +311,29 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.812
+      "seconds": 0.965
+    },
+    {
+      "case": "31_repair_kempe_chain_depth_12",
+      "operation": "repair_schedule",
+      "status": "completed",
+      "decision": null,
+      "change_count": 12,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.003
+    },
+    {
+      "case": "32_generate_ces_full_scale_108",
+      "operation": "generate_schedule",
+      "status": "completed",
+      "decision": null,
+      "change_count": null,
+      "unresolved": 0,
+      "interface_issues": [],
+      "hard_violations": [],
+      "seconds": 0.088
     },
     {
       "case": "24_llm_guardrail_and_decision_pipeline",
@@ -322,7 +344,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.061
+      "seconds": 0.055
     },
     {
       "case": "29_edge_empty_and_malformed_requests",
@@ -344,7 +366,7 @@
       "unresolved": 0,
       "interface_issues": [],
       "hard_violations": [],
-      "seconds": 0.332
+      "seconds": 0.407
     }
   ]
 }

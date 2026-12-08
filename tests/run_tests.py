@@ -1,22 +1,14 @@
-"""Comprehensive test & evaluation suite for the CPSC 370 scheduling agent.
+"""Comprehensive test & evaluation suite for the CPSC 370 scheduling agent (CES).
 
-Runs 30 cases:
+Runs 32 cases:
   - 01-12: All 12 official provost sample requests.
   - 13-15: Impossible generate_schedule cases (capacity, missing feature, instructor unavailable).
-  - 16-18: Hard evaluate_change cases (room too small, cross-ID time overlap, cross-list aligned alt).
-  - 19:    Tight-packing CSP case verifying augmenting-path / MRV completeness.
-  - 20:    Escalation repair requiring secondary displacement of a valid course.
-  - 21:    COPA practice envelope (36 courses, studio preservation & non-shared preference).
-  - 22-23: Integration-day full-scale COPA stress tests (216 courses in 25 rooms + room closure repair).
-  - 24:    LLM reasoning & anti-hallucination guardrail test (mocked provider responses).
-  - 25:    Intra-unit cross-list alignment (same timeslot enforced across local peers).
-  - 26:    Simultaneous multi-disruption cascade (blackout + room closure + cap drop + faculty unavail).
-  - 27:    Multi-violation evaluate_change diagnostic specificity + diversified alternatives.
-  - 28:    Extreme 504-course / 50-room stress test (< 3 s, 0 unresolved).
-  - 29:    Defensive edge cases (empty courses, empty rooms, malformed/unknown requests).
-  - 30:    All 11 Chapman academic units (412 practice courses total, 100% scheduled).
+  - 16-18, 27: Hard evaluate_change cases (room too small, cross-ID time overlap, cross-list aligned alt, multi-violation).
+  - 19-20, 31: Tight-packing CSP, escalation repair displacement, and depth-12 Kempe-chain escalation repair.
+  - 21-23, 28, 30, 32: CES practice & full-scale (108 courses, 86% shared rooms), COPA full-scale (216 courses), extreme 504-course stress, and all 11 Chapman units (412 courses).
+  - 24-26, 29: LLM guardrails, intra-unit cross-list alignment, simultaneous multi-disruption cascade, and empty/malformed edge cases.
 
-Uses an INDEPENDENT hard-constraint verifier (no shared constraint logic with agent.py)
+Uses an INDEPENDENT hard-constraint verifier (no shared constraint logic with agent.py/solver.py)
 plus the provost's own interface checker (`check_response.py`), and writes ../evaluation.json.
 
     python3 tests/run_tests.py
@@ -435,6 +427,53 @@ def derived_cases() -> list[tuple[str, dict, dict]]:
         "payload": q28,
     }
     cases.append(("28_generate_extreme_504_courses", req28, {"status": "completed", "max_unresolved": 0, "max_seconds": 3.0}))
+
+    # 31: Deep Kempe-chain escalation repair (depth-12 single-blocker chain solved via O(N) BFS!)
+    k_len = 12
+    k_slots = [{"timeslot_id": f"T-{i}", "days": ["M" if i % 2 == 0 else "T"], "start": f"{8 + (i // 2) * 2:02d}:00", "end": f"{9 + (i // 2) * 2:02d}:00"} for i in range(k_len + 1)]
+    k_all_t = [s["timeslot_id"] for s in k_slots]
+    k_courses, k_facs, k_cur = [], [], []
+    for i in range(k_len):
+        k_courses.append({"course_id": f"K-{i}", "title": f"Chain {i}", "instructor_id": f"FK-{i}", "expected_enrollment": 20, "required_features": [], "preferred_times": [], "avoid_times": [], "conflicts_with": []})
+        k_cur.append({"course_id": f"K-{i}", "timeslot_id": f"T-{i}", "room_id": "RH-001"})
+        if i >= 1:
+            allowed = {f"T-{i}", f"T-{i+1}"}
+            k_facs.append({"instructor_id": f"FK-{i}", "unavailable_times": [t for t in k_all_t if t not in allowed], "preferred_times": []})
+    k_forb = [t for t in k_all_t if t != "T-1"]
+    req31 = {
+        "protocol_version": "1.0", "request_id": "test-31-kempe-depth-12", "operation": "repair_schedule",
+        "unit": "Attallah College of Educational Studies", "semester": "Fall 2027",
+        "payload": {
+            "courses": k_courses, "timeslots": k_slots,
+            "rooms": [{"room_id": "RH-001", "capacity": 24, "features": [], "building": "RH", "shared": False, "unavailable_times": []}],
+            "faculty_constraints": k_facs,
+            "global_constraints": [{"type": "forbidden_timeslots", "course_id": "K-0", "timeslot_ids": k_forb}],
+            "current_schedule": k_cur,
+            "disruptions": [{"type": "course_must_move", "course_id": "K-0", "forbidden_timeslot_ids": k_forb}],
+            "context": {"unit_code": "CES"},
+        },
+    }
+    cases.append(("31_repair_kempe_chain_depth_12", req31, {"status": "completed", "max_unresolved": 0, "exact_changes": k_len}))
+
+    # 32: Full-scale CES envelope (108 sections across 21 CES rooms, 86% shared)
+    ces_path = HERE.parent / "data" / "practice" / "envelopes" / "CES.json"
+    if ces_path.exists():
+        ces_d = json.loads(ces_path.read_text(encoding="utf-8"))
+        ces_p = {k: ces_d[k] for k in ("courses", "timeslots", "rooms", "faculty_constraints", "global_constraints", "context") if k in ces_d}
+        q32 = copy.deepcopy(ces_p)
+        cs32, facs32 = [], []
+        for i in range(3):
+            for c in ces_p["courses"]:
+                cc = dict(c); cc["course_id"] += f"-s{i}"; cc["instructor_id"] += f"-s{i}"
+                cc["conflicts_with"] = [x + f"-s{i}" for x in c["conflicts_with"]]; cs32.append(cc)
+            for f in ces_p["faculty_constraints"]:
+                fc = dict(f); fc["instructor_id"] += f"-s{i}"; facs32.append(fc)
+        q32["courses"], q32["faculty_constraints"] = cs32, facs32
+        req32 = {
+            "protocol_version": "1.0", "request_id": "test-32-ces-full-scale-108", "operation": "generate_schedule",
+            "unit": "Attallah College of Educational Studies", "semester": "Fall 2027", "payload": q32,
+        }
+        cases.append(("32_generate_ces_full_scale_108", req32, {"status": "completed", "max_unresolved": 0, "max_seconds": 1.0}))
 
     return cases
 

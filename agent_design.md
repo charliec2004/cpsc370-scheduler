@@ -1,7 +1,7 @@
-# Agent Design: CPSC 370 Academic-Unit Scheduling Agent (COPA)
+# Agent Design: CPSC 370 Academic-Unit Scheduling Agent (CES)
 
 **Team:** Auctioneers  
-**Assigned Unit:** College of Performing Arts (`COPA`)  
+**Assigned Unit:** Attallah College of Educational Studies (`CES`)  
 **Protocol:** CPSC 370 Provost Orchestrator Protocol 1.0 (Spec v1.1)
 
 ---
@@ -58,12 +58,12 @@ The entire runtime uses the **Python 3.9+ standard library only** (`requirements
 
 ## 2. Academic-Unit Model & Hard-Constraint Engine
 
-### 2.1 College of Performing Arts (COPA) Domain Characteristics
-Analysis of the practice envelope (`36` sections, `25` rooms, `29` canonical timeslots) and aggregate statistics of Chapman's Fall 2026 registrar schedule (`~214` schedulable in-person sections across `31` rooms in Dance, Music, and Theatre) revealed three defining COPA constraints:
+### 2.1 Attallah College of Educational Studies (CES) Domain Characteristics
+Analysis of the CES practice envelope (`36` sections, `21` rooms, `29` canonical timeslots) and aggregate statistics of Chapman's Fall 2026 registrar schedule (`~93` schedulable in-person sections across `38` rooms, max enrollment `40`, max `4` sections/instructor) revealed three defining CES scheduling dynamics:
 
-1. **Scarce specialized `studio` spaces:** Roughly a third of COPA sections require `"studio"` rooms (`CPH-*`, `BH-100`, `OH-103`, `OH-204`, `OH-301`). If non-studio lecture sections are allowed to consume studio rooms purely for tighter seating capacity, Dance and ensemble sections become starved on full-scale runs.
-2. **Low reliance on shared rooms:** In practice, 20 of COPA's 25 rooms have `"shared": false`, while `OH-301` and `AF-*`/`BK-*`/`ETC-103` are shared with other colleges. Actively preferring unit-dedicated rooms sharply reduces university-wide conflicts during provost negotiation.
-3. **Multi-section faculty loads:** Individual COPA instructors teach up to 6 in-person sections in a full term, making instructor overlap checking and teaching-day compactness important.
+1. **Heavy shared-room reliance (86% shared in practice):** Unlike units with large dedicated buildings, 18 of CES's 21 practice rooms are `"shared": true`, with only 3 dedicated Reeves Hall rooms (`RH-001` cap 24, `RH_120` cap 16, `RH_201` cap 10). Prioritizing non-shared rooms first keeps small CES sections completely insulated from cross-unit collisions, while tight-fit capacity and diversified alternatives minimize contention in shared rooms (`AF-206A/C`, `BK-204/209/210`, `SC-*`, `SH-*`).
+2. **Avoiding high-contention campus magnets:** Shared rooms such as `AF-202` (95 seats, closed in Disruption 1) and computer labs (`BK-204`, `SC-129`, heavily used by Engineering/Science) are prime conflict hotspots. Our tight capacity fit (`tight_capacity_bonus`) and unneeded-feature penalty (`extra_feature_penalty`) naturally steer standard CES classes away from both—resulting in zero CES courses impacted when `AF-202` closes!
+3. **Active negotiation readiness:** Because 86% of rooms are shared, CES reliably receives `evaluate_change` proposals during university-wide runs. Fast per-course `Env(..., only_courses={cid})` evaluation (~5 ms/req), full multi-violation diagnostics, and diversified non-shared-first alternatives give CES 100% local and 100% global alternative validity.
 
 ### 2.2 Exact Hard Constraints (Protocol 1.0)
 Every placement `(course_id, timeslot_id, room_id)` is checked against all hard constraints:
@@ -117,8 +117,8 @@ Soft preference weights live in [`config/preferences.json`](config/preferences.j
 ## 4. Core Algorithms
 
 ### 4.1 `generate_schedule`
-1. **Exact Lazy-MRV + Iterative-deepening augmenting paths:** Courses are placed in exact minimum-remaining-values order via the lower-bound min-heap. If a course reaches 0 directly free slots, `displace_place` searches for a chain of up to `depth = 1..4` blocking courses that can shift into free slots, bounded by a `0.35s` per-course cap so statically impossible courses fail fast.
-2. **Conflict-directed fail-first restarts:** If any non-trivially-impossible course remains stuck, `solve_with_restarts` retries up to 3 times with stuck courses bubbled to the front, keeping the best schedule (fewest unresolved).
+1. **Exact Lazy-MRV + $O(N)$ BFS Augmenting Paths + Multi-Blocker DFS:** Courses are placed in exact minimum-remaining-values order via the lower-bound min-heap. If a course reaches 0 directly free slots, `bfs_augment_place` runs an $O(N)$ BFS shortest single-blocker Kempe-chain search (solving chains of depth 2, 5, 12, 16+ in 1–3 ms with atomic `can_place` verification so chain moves can never self-interfere), falling back to recursive multi-blocker `displace_place` (`depth = 2..4`) only when multiple simultaneous blockers must shift.
+2. **Instructor-saturation fast-skip & conflict-directed fail-first restarts:** Instructors proven saturated across a slot-mask are cached so impossible overload courses fail in < 0.1 ms instead of burning search budgets. For any non-trivially stuck course, `solve_with_restarts` retries up to 3 times with stuck courses bubbled to the front.
 3. **Soft-preference local improvement:** Within a `0.35s` budget, `local_improve` checks 1-course improvements and 2-course swaps for courses sitting in `avoid_times` or off `preferred_times`, strictly improving total soft score while preserving hard feasibility.
 4. **LLM review & independent verification:** See §5.
 
@@ -164,37 +164,38 @@ We comply strictly with the Specification v1.1 Academic Integrity and External S
 
 ## 7. Evaluation, Iteration Evidence & Performance
 
-### 7.1 Iteration Progress (v1 Baseline → v2 Bitmask → v3 Lazy-MRV & Modular)
-| Benchmark / Capability | v1 Baseline (`greedy`) | v2 Bitmask MRV | v3 Lazy-MRV + Restarts |
+### 7.1 Iteration Progress & 160+ Adversarial Simulation Gauntlet
+| Benchmark / Simulation Family | v1 Baseline | v3 Lazy-MRV | v4 Final (+ BFS Kempe & Fast-Skip) |
 |---|---:|---:|---:|
-| COPA practice (36 courses, 25 rooms) | 0.11s | 0.024s | **0.020s** (0 unresolved, avg pref **0.953**) |
-| Realistic integration-day COPA (216 courses in 25 rooms) | Untested | 0.650s | **0.130s** (**216/216 placed**, avg pref **0.909**) |
-| Closing busiest room in 216-course COPA (18 courses) | Untested | 0.024s | **0.027s**, **18 changes (0 unnecessary)** |
-| Extreme stress test (504 courses in 50 rooms) | > 100s timeout risk | 2.92s | **0.548s** (**504/504 placed**, 0 unresolved) |
-| All 11 Chapman colleges combined (412 practice courses) | ~1.5s | ~1.3s | **0.194s** (**412/412 placed**, 0 violations) |
-| Escalation repair requiring secondary displacement | Left pinned course unresolved | Rescues (0 unresolved) | Rescues with fail-first Phase A + depth-4 Phase B |
-| Cross-list rejection & multi-violation diagnostics | Ignored partner slot; 1st error only | Aligned partner slot | Aligned partner slot + **all violations listed** + diversified alts |
+| Real Fall 2026 scale (214 courses / 31 rooms + 4 cascade disruptions) | Untested | 185 ms | **48.9 ms** gen, **19–24 ms** repairs, **0 unres** |
+| 40 planted 90–100% tight CSPs (known 0-unresolved) | Untested | avg 282 ms / max 2.57 s | **40/40 solved 100%**, avg **51.2 ms** / max **322 ms** |
+| Kempe escalation chains (depths 2, 4, 6, 8, 12, 16) | Fails depth ≥ 2 | Fails depth ≥ 6 | **All solved up to depth 16** in **0.8–3.0 ms** |
+| 50 `evaluate_change` fuzz cases (shared room/inst/xlist) | Untested | 16.8 ms/req | **50/50 passed**, 68/68 alts valid, **4.99 ms/req** |
+| Extreme scale (792 courses / 75 rooms) | Timeout risk | 1.36 s | **0.805 s** (**792/792 placed**, 0 viols) |
+| Overloaded-professor impossibility stress (216 normal + 45 same-prof) | > 40 s | 5.19 s | **0.454 s** (**11.4× faster**), 0 normal unres |
 
-### 7.2 Offline Test Suite (30 Cases, Independent Verifier)
+### 7.2 Offline Test Suite (32 Cases, Independent Verifier)
 `python3 tests/run_tests.py` verifies every response with `student_kit/check_response.py` and an **independent** hard-constraint checker (zero shared logic with `agent.py`/`solver.py`), writing [`evaluation.json`](evaluation.json):
 
 | Metric | Result | Spec Target |
 |---|---:|---:|
-| Total test cases | 30 (10 generate, 8 evaluate, 10 repair, 1 LLM guardrail, 1 edge suite) | ≥ 12 (≥ 4 each) |
-| Interface compliance | **100%** (30/30) | 100% |
-| Hard-constraint compliance | **100%** (20/20 schedules) | 100% |
-| Task completion | **100%** (30/30) | ≥ 90% |
+| Total test cases | 32 (11 generate, 8 evaluate, 11 repair, 1 LLM guardrail, 1 edge suite) | ≥ 12 (≥ 4 each) |
+| Interface compliance | **100%** (32/32) | 100% |
+| Hard-constraint compliance | **100%** (22/22 schedules) | 100% |
+| Task completion | **100%** (32/32) | ≥ 90% |
 | Alternative validity | **100%** | ≥ 90% |
 | Avg repair changes (official 7 samples) | **3.71** (matches reference minimum on all 7) | Lower is better |
 
-### 7.3 Live Provost Practice & Step-Mode Stress Runs (Milestone 5 — COPA)
-Connected via `student_kit/connect.py --unit COPA --team Auctioneers` against the real `ghcr.io/erikexpertai/cpsc370-provost:latest` container:
+### 7.3 Live Provost Runs (Milestone 5 — CES, 4-Unit Live, & Step-Mode Stress)
+Connected via `student_kit/connect.py --unit CES --team Auctioneers` against the real `ghcr.io/erikexpertai/cpsc370-provost:latest` container:
 
-1. **Standard full practice run** ([`evidence/practice_run_metrics.json`](evidence/practice_run_metrics.json)):
+1. **Standard full practice run as CES** ([`evidence/practice_run_metrics.json`](evidence/practice_run_metrics.json)):
    - **University totals:** 412/412 courses scheduled, 0 unresolved, 0 open conflicts.
-   - **COPA (live):** 36/36 scheduled, **100%** interface compliance, **100%** hard-constraint compliance (`violations: []`), **100%** task completion, **0.0** unnecessary repair changes, **0** concessions, **0.0s** agent compute time per request.
-2. **Step-mode live stress test** (injecting an `avoid_times` proposal on `DANC-139-01`, a hard capacity violation on `MUS-307-01`, and a live studio closure `room_unavailable` on `CPH-101`):
-   - **COPA (live):** 4/4 responses completed in `0.0s` each, **100%** interface compliance, **100%** hard-constraint compliance, **2/2** bad proposals rejected, **`alternative_validity_local_pct: 100.0%`**, **`alternative_validity_global_pct: 100.0%`** (every alternative offered was free university-wide across all 11 colleges!), and **0.0** unnecessary repair changes.
+   - **CES (live):** 36/36 scheduled across 4 responses (`generate_schedule`, `evaluate_change`, 2× `repair_schedule`), **100%** interface compliance, **100%** hard-constraint compliance (`violations: []` on all 3 checks), **100%** task completion, **0.0** unnecessary repair changes, `accepted: 1`.
+2. **Simultaneous 4-unit live run** (`CES`, `CHSS`, `SENG`, `COPA` all live against the same provost):
+   - **University totals:** 412/412 scheduled, 0 open conflicts; **all 4 live units** achieved **100%** interface, **100%** hard constraints, **100%** completion, and **0.0** unnecessary repair changes.
+3. **Step-mode live CES stress test** (injecting an `avoid_times` proposal on `CES-101-01`, a hard capacity violation on `CES-103-03` into 10-seat `RH_201`, and a live `RH-001` room closure):
+   - **CES (live):** 5/5 responses completed in `0.0s` each, **100%** interface, **100%** hard constraints, `accepted: 1`, `rejected: 2`, **`alternative_validity_local_pct: 100.0%`**, **`alternative_validity_global_pct: 100.0%`**, and **0.0** unnecessary repair changes.
 
 ---
 

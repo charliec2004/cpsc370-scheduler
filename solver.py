@@ -12,6 +12,7 @@ Key ideas (simple, fast, exact):
 
 from __future__ import annotations
 
+from collections import deque
 import heapq
 import re
 import time
@@ -37,8 +38,9 @@ def _program_level(course_id: str) -> str:
 class Env:
     """Parsed resource envelope with exact bitmask hard-constraint tables."""
 
-    def __init__(self, p: dict[str, Any], weights: dict[str, float]):
+    def __init__(self, p: dict[str, Any], weights: dict[str, float], only_courses: set[str] | None = None):
         self.weights = weights
+        self._only_courses = only_courses
 
         # Dense 0..T-1 timeslots.
         self.slots: dict[str, tuple[frozenset[str], int, int]] = {}
@@ -198,7 +200,9 @@ class Env:
             for ti in range(self.n_slots)
         ]
 
-        for cid, c in self.courses.items():
+        target_cids = [cid for cid in self.courses if self._only_courses is None or cid in self._only_courses]
+        for cid in target_cids:
+            c = self.courses[cid]
             req_f, enrl = set(c["required_features"]), c["expected_enrollment"]
             rscores, vrooms, rmask = [0.0] * self.n_rooms, [], 0
             for ri, rid in enumerate(self.room_ids):
@@ -229,14 +233,17 @@ class Env:
             blocked = self.blackout_mask | self.forbidden_mask.get(cid, 0) | (self.fac_unavail_mask.get(iid, 0) if iid else 0) | extra_inst
             self.valid_slot_mask[cid] = all_slots & ~blocked
 
-        for cid, peers in self.same_slot_peers.items():
+        for cid in target_cids:
+            peers = self.same_slot_peers.get(cid)
             if peers:
                 common = self.valid_slot_mask[cid]
                 for pid in peers:
-                    common &= self.valid_slot_mask[pid]
+                    if pid in self.valid_slot_mask:
+                        common &= self.valid_slot_mask[pid]
                 self.valid_slot_mask[cid] = common
 
-        for cid, c in self.courses.items():
+        for cid in target_cids:
+            c = self.courses[cid]
             dom = _BIT_COUNT(self.valid_slot_mask[cid]) * len(self.valid_rooms_idx[cid])
             self.static_diff[cid] = (dom, -len(c["required_features"]), 0 if cid in self.cross_listed else 1, -c["expected_enrollment"], -len(self.conf_adj[cid]), cid)
 
@@ -520,6 +527,143 @@ class State:
         return issues
 
 
+def bfs_augment_place(
+    state: State,
+    start_cid: str,
+    pinned: set[str],
+    deadline: float,
+    prefer_old: dict[str, tuple[int, int]] | None = None,
+) -> bool:
+    """O(N) BFS shortest single-blocker augmenting chain of arbitrary length (2, 5, 10, 20+!).
+
+    Finds the minimum-displacement Kempe chain `start_cid -> c1 -> ... -> ck -> free`
+    and applies it transactionally with full `can_place` verification so chain moves
+    can never self-interfere.
+    """
+    env = state.env
+    if not env.valid_slot_mask[start_cid] or not env.valid_room_mask[start_cid]:
+        return False
+
+    # Quick check if directly placeable.
+    opt0 = state.best_option(start_cid, prefer_old=prefer_old.get(start_cid) if prefer_old else None)
+    if opt0 is not None:
+        state.place(start_cid, opt0[1], opt0[2])
+        return True
+
+    visited: set[str] = {start_cid}
+    # parent[v] = (u, ti, ri): placing u at (ti, ri) evicts sole blocker v.
+    parent: dict[str, tuple[str, int, int]] = {}
+    queue: deque[str] = deque([start_cid])
+    rsf = env.room_static_free
+
+    def _try_commit(end_cid: str, end_ti: int, end_ri: int) -> bool:
+        chain_moves: list[tuple[str, int, int]] = [(end_cid, end_ti, end_ri)]
+        cur = end_cid
+        while cur in parent:
+            prev_u, pti, pri = parent[cur]
+            chain_moves.append((prev_u, pti, pri))
+            cur = prev_u
+        chain_moves.reverse()  # [(start_cid, t0, r0), (c1, t1, r1), ..., (end_cid, end_ti, end_ri)]
+
+        # Unplace all displaced courses (every node except start_cid).
+        displaced = [cid for cid, _, _ in chain_moves[1:]]
+        saved = [(cid, state.unplace(cid)) for cid in displaced]
+        applied: list[str] = []
+        ok = True
+        for cid, ti, ri in chain_moves:
+            if state.can_place(cid, ti, ri):
+                state.place(cid, ti, ri)
+                applied.append(cid)
+            else:
+                ok = False
+                break
+        if ok:
+            return True
+        for cid in applied:
+            state.unplace(cid)
+        for cid, (sti, sri) in saved:
+            state.place(cid, sti, sri)
+        return False
+
+    while queue:
+        if time.monotonic() > deadline:
+            return False
+        u = queue.popleft()
+        saved_u = state.unplace(u) if u != start_cid else None
+        claim = parent.get(u)  # (prev_u, pti, pri) being claimed by parent of u
+
+        # If u is a displaced course, check if it can land on any free (eti, eri) not colliding with claim!
+        if saved_u is not None:
+            _, pti, pri = claim
+            p_ov = env.ov_mask[pti]
+            c_smask = state.open_slot_mask(u)
+            c_rmask = env.valid_room_mask[u]
+            vrooms_u = env.valid_rooms_idx[u]
+            srf = state.slot_room_free
+            free_cands: list[tuple[float, int, int]] = []
+            while c_smask:
+                lsb = c_smask & -c_smask
+                eti = lsb.bit_length() - 1
+                c_smask ^= lsb
+                avail = c_rmask & srf[eti]
+                if (1 << eti) & p_ov:
+                    avail &= ~(1 << pri)
+                if not avail:
+                    continue
+                for eri in vrooms_u:
+                    if avail & (1 << eri):
+                        free_cands.append((env.score_idx(u, eti, eri, state), eti, eri))
+                        break
+            state.place(u, saved_u[0], saved_u[1])
+            if free_cands:
+                free_cands.sort(key=lambda o: -o[0])
+                for _, eti, eri in free_cands[:4]:
+                    if _try_commit(u, eti, eri):
+                        return True
+            saved_u = state.unplace(u)
+
+        # Expand single-blocker edges u -> v.
+        smask, rmask = env.valid_slot_mask[u], env.valid_room_mask[u]
+        vrooms = env.valid_rooms_idx[u]
+        best_edge: dict[str, tuple[float, int, int]] = {}
+        p_ov = env.ov_mask[claim[1]] if claim is not None else 0
+        pri_claim = claim[2] if claim is not None else -1
+        while smask:
+            lsb = smask & -smask
+            ti = lsb.bit_length() - 1
+            smask ^= lsb
+            st_avail = rmask & rsf[ti]
+            if pri_claim >= 0 and ((1 << ti) & p_ov):
+                st_avail &= ~(1 << pri_claim)
+            if not st_avail:
+                continue
+            for ri in vrooms:
+                if not (st_avail & (1 << ri)):
+                    continue
+                blks = state.blockers(u, ti, ri)
+                if len(blks) != 1:
+                    continue
+                v = next(iter(blks))
+                if v in pinned or v in visited:
+                    continue
+                sc = env.score_idx(u, ti, ri, state)
+                prev_best = best_edge.get(v)
+                if prev_best is None or sc > prev_best[0]:
+                    best_edge[v] = (sc, ti, ri)
+
+        if saved_u is not None:
+            state.place(u, saved_u[0], saved_u[1])
+
+        # Enqueue discovered blockers best-score first.
+        for v, (_, ti, ri) in sorted(best_edge.items(), key=lambda kv: -kv[1][0]):
+            if v not in visited:
+                visited.add(v)
+                parent[v] = (u, ti, ri)
+                queue.append(v)
+
+    return False
+
+
 def displace_place(
     state: State,
     cid: str,
@@ -594,11 +738,14 @@ def _solve_once(
     solver_cfg: dict[str, Any],
     prefer_old: dict[str, tuple[int, int]] | None = None,
     priority_first: list[str] | None = None,
-) -> list[str]:
+) -> tuple[list[str], set[str]]:
     env, remaining = state.env, set(todo)
     max_depth, branch_limit = solver_cfg["max_displacement_depth"], solver_cfg["displacement_branch_limit"]
     pqueue = [c for c in (priority_first or []) if c in remaining]
     stuck: list[str] = []
+    # Track instructors proven saturated on a slot-mask so 20+ impossible overload courses fail in 0ms.
+    sat_inst_masks: dict[str, list[int]] = {}
+    proven_impossible: set[str] = set()
 
     cum_loss, ver = 0, {cid: 0 for cid in remaining}
     heap = [(state.free_count(cid), env.static_diff[cid], 0, cid) for cid in remaining]
@@ -646,15 +793,31 @@ def _solve_once(
 
         if not env.valid_room_mask[cid] or not env.valid_slot_mask[cid]:
             stuck.append(cid)
+            proven_impossible.add(cid)
             continue
 
-        c_dead, rescued = min(deadline, time.monotonic() + 0.35), False
-        for d in range(1, max_depth + 1):
-            if time.monotonic() > c_dead:
-                break
-            if displace_place(state, cid, d, pinned, set(), c_dead, branch_limit, prefer_old):
-                rescued = True
-                break
+        # Fast-skip if same instructor was already proven saturated across a superset of cid's slots.
+        iid = env.course_inst[cid]
+        vsm = env.valid_slot_mask[cid]
+        if iid and (vsm & ~state.inst_blocked.get(iid, 0)) == 0:
+            if any((vsm & ~sm) == 0 for sm in sat_inst_masks.get(iid, ())):
+                stuck.append(cid)
+                proven_impossible.add(cid)
+                continue
+
+        # Step 1: O(N) BFS shortest single-blocker augmenting chain (arbitrary depth, < 2ms!).
+        c_dead = min(deadline, time.monotonic() + 0.35)
+        rescued = bfs_augment_place(state, cid, pinned, c_dead, prefer_old)
+
+        # Step 2: Fallback to multi-blocker recursive displacement (depth 2..max_depth).
+        if not rescued:
+            for d in range(2, max_depth + 1):
+                if time.monotonic() > c_dead:
+                    break
+                if displace_place(state, cid, d, pinned, set(), c_dead, branch_limit, prefer_old):
+                    rescued = True
+                    break
+
         if rescued:
             cum_loss = 0
             heap = []
@@ -663,7 +826,10 @@ def _solve_once(
                 heapq.heappush(heap, (state.free_count(rcid), env.static_diff[rcid], ver[rcid], rcid))
         else:
             stuck.append(cid)
-    return stuck
+            if iid and (vsm & ~state.inst_blocked.get(iid, 0)) == 0:
+                sat_inst_masks.setdefault(iid, []).append(vsm)
+                proven_impossible.add(cid)
+    return stuck, proven_impossible
 
 
 def solve_with_restarts(
@@ -682,8 +848,8 @@ def solve_with_restarts(
         return st
 
     best_state = _fresh()
-    best_stuck = _solve_once(best_state, todo, pinned, deadline, solver_cfg, prefer_old)
-    nontrivial = [c for c in best_stuck if env.valid_room_mask[c] and env.valid_slot_mask[c]]
+    best_stuck, proven = _solve_once(best_state, todo, pinned, deadline, solver_cfg, prefer_old)
+    nontrivial = [c for c in best_stuck if c not in proven]
     if not nontrivial:
         return best_state, best_stuck
 
@@ -692,10 +858,10 @@ def solve_with_restarts(
         if time.monotonic() > deadline or not nontrivial:
             break
         cand = _fresh()
-        cstuck = _solve_once(cand, todo, pinned, deadline, solver_cfg, prefer_old, priority_first=priority)
+        cstuck, cproven = _solve_once(cand, todo, pinned, deadline, solver_cfg, prefer_old, priority_first=priority)
         if len(cstuck) < len(best_stuck):
             best_state, best_stuck = cand, cstuck
-        nontrivial = [c for c in cstuck if env.valid_room_mask[c] and env.valid_slot_mask[c]]
+        nontrivial = [c for c in cstuck if c not in cproven]
         priority = nontrivial + [c for c in priority if c not in nontrivial]
     return best_state, best_stuck
 

@@ -1,23 +1,23 @@
-# CPSC 370 Final Project: Academic-Unit Scheduling Agent (COPA)
+# CPSC 370 Final Project: Academic-Unit Scheduling Agent (CES)
 
-**Team:** Auctioneers · **Unit:** College of Performing Arts (`COPA`) · **Protocol:** 1.0 (Spec v1.1)
+**Team:** Auctioneers · **Unit:** Attallah College of Educational Studies (`CES`) · **Protocol:** 1.0 (Spec v1.1)
 
 A fast, hybrid neuro-symbolic unit scheduling agent for the CPSC 370 provost orchestrator. Requires **Python 3.9+ only**—zero pip installs required; optional multi-provider LLM reasoning (Anthropic, OpenAI, Gemini, or local Ollama) uses the standard library.
 
 - Detailed architecture, algorithms, and reflection: [agent_design.md](agent_design.md)
-- Offline 24-case evaluation results: [evaluation.json](evaluation.json)
-- Milestone 5 live practice metrics (COPA): [evidence/practice_run_metrics.json](evidence/practice_run_metrics.json)
+- Offline 32-case evaluation results: [evaluation.json](evaluation.json)
+- Milestone 5 live practice metrics (CES): [evidence/practice_run_metrics.json](evidence/practice_run_metrics.json)
 
 ## Integration Day (Connect to Instructor Provost)
 
 ```bash
-./run.sh COPA http://<instructor-ip>:8370
+./run.sh CES http://<instructor-ip>:8370
 ```
 
-Replace `COPA` if running for another unit code. On Windows:
+Replace `CES` if running for another unit code. On Windows:
 
 ```powershell
-py student_kit/connect.py --unit COPA --team "Auctioneers" --agent agent.py --provost http://<instructor-ip>:8370
+py student_kit/connect.py --unit CES --team "Auctioneers" --agent agent.py --provost http://<instructor-ip>:8370
 ```
 
 Keep the terminal open and the laptop awake until the instructor ends the run. If disconnected, rerun the same command.
@@ -28,10 +28,10 @@ Requires Docker Desktop running:
 
 ```bash
 docker compose up         # terminal 1: dashboard at http://localhost:8370
-./run.sh COPA             # terminal 2: connects our agent as COPA
+./run.sh CES              # terminal 2: connects our agent as CES
 ```
 
-Open `http://localhost:8370` and click **Start run**. Run outputs are written to `outputs/<run-id>/` (`metrics.json` is the Milestone 5 artifact). If port `8370` is busy, run `PROVOST_HOST_PORT=8371 docker compose up` and `./run.sh COPA http://localhost:8371`.
+Open `http://localhost:8370` and click **Start run**. Run outputs are written to `outputs/<run-id>/` (`metrics.json` is the Milestone 5 artifact). If port `8370` is busy, run `PROVOST_HOST_PORT=8371 docker compose up` and `./run.sh CES http://localhost:8371`.
 
 ## Optional LLM Configuration (`.env`, git-ignored)
 
@@ -48,16 +48,16 @@ When configured, the LLM reviews close soft-preference trade-offs among verified
 python3 tests/run_tests.py
 ```
 
-Runs **30 test cases** verified by both the provost's own interface checker (`student_kit/check_response.py`) and an **independent** hard-constraint checker, writing `evaluation.json`:
+Runs **32 test cases** verified by both the provost's own interface checker (`student_kit/check_response.py`) and an **independent** hard-constraint checker, writing `evaluation.json`:
 
 - `01–12`: All 12 official provost sample requests (`generate_schedule`, `evaluate_change`, `repair_schedule`, escalations).
 - `13–15`: Impossible `generate_schedule` cases (capacity overflow, missing feature, always-unavailable instructor).
 - `16–18`, `27`: Hard `evaluate_change` cases (room too small, cross-ID timeslot overlap `MWF-1000` vs `MW-1000`, cross-list rejection offering aligned partner-timeslot alternative, multi-violation diagnostics).
-- `19–20`, `25–26`: Tight-packing CSP completeness, escalation repair requiring secondary displacement of a locked course, intra-unit cross-list alignment, and simultaneous multi-disruption cascade.
-- `21–23`, `28`, `30`: COPA practice envelope (36 courses in **0.02 s**), full integration-day scale COPA (**216 courses in 25 rooms**, 0 unresolved in **0.13 s**), closing its busiest room (18 courses moved, **0 unnecessary changes**, in **0.03 s**), extreme **504 courses / 50 rooms** in **0.55 s** (0 unresolved), and all **11 Chapman colleges** (412 courses in **0.19 s**).
+- `19–20`, `25–26`, `31`: Tight-packing CSP completeness, escalation displacement, **depth-12 Kempe-chain escalation repair** (solved in ~2 ms via $O(N)$ BFS), intra-unit cross-list alignment, and simultaneous multi-disruption cascade.
+- `21–23`, `28`, `30`, `32`: Full-scale **CES** (108 sections across 21 CES rooms, 86% shared), COPA (216 courses in 25 rooms), extreme **504 courses / 50 rooms** in **~0.5 s**, and all **11 Chapman colleges** (412 courses in **< 0.2 s**).
 - `24`, `29`: Mocked LLM pipeline & anti-hallucination guardrail test, plus empty/malformed request safety.
 
-| Metric | Offline Suite (30 cases) | Live COPA Practice Run | Spec Target |
+| Metric | Offline Suite (32 cases) | Live CES Practice & Stress Runs | Spec Target |
 |---|---:|---:|---:|
 | Interface compliance | **100%** | **100%** | 100% |
 | Hard-constraint compliance | **100%** | **100%** (0 violations) | 100% |

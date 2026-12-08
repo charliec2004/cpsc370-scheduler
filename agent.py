@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import llm
-from solver import Env, State, displace_place, local_improve, solve_with_restarts
+from solver import Env, State, bfs_augment_place, displace_place, local_improve, solve_with_restarts
 
 HERE = Path(__file__).parent
 
@@ -377,19 +377,21 @@ def repair(env: Env, p: dict[str, Any], request: dict[str, Any]) -> tuple[list[d
     # Phase A: zero unnecessary changes (locked courses 100% pinned).
     state, still_stuck = solve_with_restarts(env, base_placed, todo, locked, deadline, CONFIG["solver"], prefer_old)
 
-    # Phase B: minimum-displacement escalation recovery only if required.
+    # Phase B: minimum-displacement escalation recovery (BFS shortest chain of any length first, then multi-blocker DFS).
     unresolved_cids: list[str] = []
     for cid in still_stuck:
         if not env.valid_room_mask[cid] or not env.valid_slot_mask[cid]:
             unresolved_cids.append(cid)
             continue
-        c_dead, rescued = min(deadline, time.monotonic() + 0.5), False
-        for d in range(1, CONFIG["solver"]["max_displacement_depth"] + 1):
-            if time.monotonic() > c_dead:
-                break
-            if displace_place(state, cid, d, set(), set(), c_dead, CONFIG["solver"]["displacement_branch_limit"], prefer_old):
-                rescued = True
-                break
+        c_dead = min(deadline, time.monotonic() + 0.5)
+        rescued = bfs_augment_place(state, cid, set(), c_dead, prefer_old)
+        if not rescued:
+            for d in range(2, CONFIG["solver"]["max_displacement_depth"] + 1):
+                if time.monotonic() > c_dead:
+                    break
+                if displace_place(state, cid, d, set(), set(), c_dead, CONFIG["solver"]["displacement_branch_limit"], prefer_old):
+                    rescued = True
+                    break
         if not rescued:
             unresolved_cids.append(cid)
 
@@ -457,14 +459,17 @@ def run_agent(request: dict) -> dict:
         op, p = request.get("operation"), request.get("payload")
         if not isinstance(p, dict):
             return _envelope(request, "failed", {}, errors=["request.payload must be an object"])
+        if op == "evaluate_change":
+            pc = p.get("proposed_change")
+            if not isinstance(pc, dict):
+                return _envelope(request, "failed", {}, errors=["evaluate_change requires payload.proposed_change"])
+            cid = pc.get("course_id", "")
+            env = Env(p, CONFIG["weights"], only_courses={cid} if cid else None)
+            return _envelope(request, "completed", evaluate(env, p, request))
         env = Env(p, CONFIG["weights"])
         if op == "generate_schedule":
             sched, unres, summary = generate(env, p, request)
             return _envelope(request, "partial" if unres else "completed", {"schedule": sched, "unresolved": unres, "summary": summary})
-        if op == "evaluate_change":
-            if not isinstance(p.get("proposed_change"), dict):
-                return _envelope(request, "failed", {}, errors=["evaluate_change requires payload.proposed_change"])
-            return _envelope(request, "completed", evaluate(env, p, request))
         if op == "repair_schedule":
             sched, ch, unres, summary = repair(env, p, request)
             return _envelope(request, "partial" if unres else "completed", {"schedule": sched, "changes": ch, "change_count": len(ch), "unresolved": unres, "summary": summary})
