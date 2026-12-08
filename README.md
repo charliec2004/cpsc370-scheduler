@@ -48,33 +48,35 @@ When configured, the LLM reviews close soft-preference trade-offs among verified
 python3 tests/run_tests.py
 ```
 
-Runs **24 test cases** verified by both the provost's own interface checker (`student_kit/check_response.py`) and an **independent** hard-constraint checker, writing `evaluation.json`:
+Runs **30 test cases** verified by both the provost's own interface checker (`student_kit/check_response.py`) and an **independent** hard-constraint checker, writing `evaluation.json`:
 
 - `01–12`: All 12 official provost sample requests (`generate_schedule`, `evaluate_change`, `repair_schedule`, escalations).
 - `13–15`: Impossible `generate_schedule` cases (capacity overflow, missing feature, always-unavailable instructor).
-- `16–18`: Hard `evaluate_change` cases (room too small, cross-ID timeslot overlap `MWF-1000` vs `MW-1000`, cross-list rejection offering aligned partner-timeslot alternative).
-- `19–20`: Tight-packing CSP completeness and escalation repair requiring secondary displacement of a locked course.
-- `21–23`: COPA practice envelope (36 courses), full integration-day scale COPA (**216 courses in 25 rooms**, 0 unresolved in **0.65 s**), and closing its busiest room (18 courses moved, **0 unnecessary changes**, in **0.024 s**).
-- `24`: Mocked LLM pipeline & anti-hallucination guardrail test.
+- `16–18`, `27`: Hard `evaluate_change` cases (room too small, cross-ID timeslot overlap `MWF-1000` vs `MW-1000`, cross-list rejection offering aligned partner-timeslot alternative, multi-violation diagnostics).
+- `19–20`, `25–26`: Tight-packing CSP completeness, escalation repair requiring secondary displacement of a locked course, intra-unit cross-list alignment, and simultaneous multi-disruption cascade.
+- `21–23`, `28`, `30`: COPA practice envelope (36 courses in **0.02 s**), full integration-day scale COPA (**216 courses in 25 rooms**, 0 unresolved in **0.13 s**), closing its busiest room (18 courses moved, **0 unnecessary changes**, in **0.03 s**), extreme **504 courses / 50 rooms** in **0.55 s** (0 unresolved), and all **11 Chapman colleges** (412 courses in **0.19 s**).
+- `24`, `29`: Mocked LLM pipeline & anti-hallucination guardrail test, plus empty/malformed request safety.
 
-| Metric | Offline Suite (24 cases) | Live COPA Practice Run | Spec Target |
+| Metric | Offline Suite (30 cases) | Live COPA Practice Run | Spec Target |
 |---|---:|---:|---:|
 | Interface compliance | **100%** | **100%** | 100% |
 | Hard-constraint compliance | **100%** | **100%** (0 violations) | 100% |
 | Task completion | **100%** | **100%** (36/36) | ≥ 90% |
-| Alternative validity | **100%** | N/A (0 conflicts/concessions) | ≥ 90% |
+| Alternative validity | **100%** | **100%** local & global (step-mode stress test) | ≥ 90% |
 | Repair stability (unnecessary changes) | **0** on all official 7 (avg 3.71 moves) | **0.0** | Lower is better |
 
 ## Repository Layout
 
 | Path | Purpose |
 |---|---|
-| `agent.py` | `run_agent(request) -> dict`: bitmask constraint engine, MRV + displacement solver, LLM layer |
+| `agent.py` | `run_agent(request) -> dict`: clean Protocol 1.0 orchestration entrypoint |
+| `solver.py` | Integer-indexed bitmask constraint engine, Lazy-MRV heap, augmenting-path solver & local search |
+| `llm.py` | Optional multi-provider stdlib LLM helper (Anthropic, OpenAI, Gemini, or local Ollama) |
 | `config/preferences.json` | Tunable soft-preference weights, solver budgets, and LLM timeouts |
 | `prompts/` | Structured JSON prompts (`system.txt`, `generate_review.txt`, `evaluate_change.txt`, `repair_summary.txt`) |
 | `requirements.txt` | Dependency note (Python 3.9+ standard library only) |
-| `tests/` | 24-case test runner (`run_tests.py`), independent checker, and sample requests |
-| `evaluation.json` | Quantitative evaluation metrics from the 24-case test suite |
+| `tests/` | 30-case test runner (`run_tests.py`), independent checker, and sample requests |
+| `evaluation.json` | Quantitative evaluation metrics from the 30-case test suite |
 | `evidence/practice_run_metrics.json` | Milestone 5 `metrics.json` from live COPA run against Docker provost |
 | `data/` | Practice envelopes (`data/practice/`) and historical data provenance (`data/README.md`) |
 | `student_kit/` | Unchanged course connector (`connect.py`) and interface checker (`check_response.py`) |

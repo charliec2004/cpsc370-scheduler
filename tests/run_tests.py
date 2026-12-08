@@ -1,6 +1,6 @@
 """Comprehensive test & evaluation suite for the CPSC 370 scheduling agent.
 
-Runs 24 cases:
+Runs 30 cases:
   - 01-12: All 12 official provost sample requests.
   - 13-15: Impossible generate_schedule cases (capacity, missing feature, instructor unavailable).
   - 16-18: Hard evaluate_change cases (room too small, cross-ID time overlap, cross-list aligned alt).
@@ -9,6 +9,12 @@ Runs 24 cases:
   - 21:    COPA practice envelope (36 courses, studio preservation & non-shared preference).
   - 22-23: Integration-day full-scale COPA stress tests (216 courses in 25 rooms + room closure repair).
   - 24:    LLM reasoning & anti-hallucination guardrail test (mocked provider responses).
+  - 25:    Intra-unit cross-list alignment (same timeslot enforced across local peers).
+  - 26:    Simultaneous multi-disruption cascade (blackout + room closure + cap drop + faculty unavail).
+  - 27:    Multi-violation evaluate_change diagnostic specificity + diversified alternatives.
+  - 28:    Extreme 504-course / 50-room stress test (< 3 s, 0 unresolved).
+  - 29:    Defensive edge cases (empty courses, empty rooms, malformed/unknown requests).
+  - 30:    All 11 Chapman academic units (412 practice courses total, 100% scheduled).
 
 Uses an INDEPENDENT hard-constraint verifier (no shared constraint logic with agent.py)
 plus the provost's own interface checker (`check_response.py`), and writes ../evaluation.json.
@@ -325,6 +331,111 @@ def derived_cases() -> list[tuple[str, dict, dict]]:
     }
     cases.append(("23_repair_copa_full_scale_room_closure", req23, {"status": "completed", "max_unresolved": 0, "exact_changes": busiest_cnt, "max_seconds": 2.0}))
 
+    # 25: Intra-unit cross-list alignment (two local courses must share the exact same timeslot)
+    req25 = {
+        "protocol_version": "1.0",
+        "request_id": "test-25-intra-unit-crosslist",
+        "operation": "generate_schedule",
+        "unit": "College of Performing Arts",
+        "semester": "Fall 2027",
+        "payload": {
+            "courses": [
+                {"course_id": "MUS-461-01", "title": "Psych of Music", "instructor_id": "FAC-X1", "expected_enrollment": 15, "required_features": [], "preferred_times": ["MW-1000"], "avoid_times": [], "conflicts_with": []},
+                {"course_id": "TH-461-01", "title": "Psych of Perf", "instructor_id": "FAC-X2", "expected_enrollment": 15, "required_features": [], "preferred_times": ["TR-1000"], "avoid_times": [], "conflicts_with": []},
+            ],
+            "timeslots": [
+                {"timeslot_id": "MW-1000", "days": ["M", "W"], "start": "10:00", "end": "11:15"},
+                {"timeslot_id": "TR-1000", "days": ["T", "R"], "start": "10:00", "end": "11:15"},
+            ],
+            "rooms": [
+                {"room_id": "OH-201", "capacity": 30, "features": [], "building": "OH", "shared": False, "unavailable_times": []},
+                {"room_id": "OH-B01", "capacity": 25, "features": [], "building": "OH", "shared": False, "unavailable_times": []},
+            ],
+            "faculty_constraints": [
+                {"instructor_id": "FAC-X2", "unavailable_times": ["MW-1000"], "preferred_times": ["TR-1000"]}
+            ],
+            "global_constraints": [
+                {
+                    "type": "cross_list_match",
+                    "rule": "same_timeslot",
+                    "owner": "College of Performing Arts",
+                    "courses": [
+                        {"unit": "College of Performing Arts", "course_id": "MUS-461-01"},
+                        {"unit": "College of Performing Arts", "course_id": "TH-461-01"},
+                    ],
+                }
+            ],
+            "context": {"unit_code": "COPA"},
+        },
+    }
+    cases.append(("25_generate_intra_unit_cross_list", req25, {"status": "completed", "max_unresolved": 0, "same_slot_pair": ("MUS-461-01", "TH-461-01")}))
+
+    # 26: Simultaneous multi-disruption cascade on COPA practice schedule
+    copa_gen = agent.run_agent(req21)["result"]["schedule"]
+    q26 = copy.deepcopy(copa_p)
+    q26["current_schedule"] = copa_gen
+    closed_r = copa_gen[0]["room_id"]
+    q26["rooms"] = [r for r in q26["rooms"] if r["room_id"] != closed_r]
+    shrunk_r = q26["rooms"][0]["room_id"]
+    q26["rooms"][0]["capacity"] = 5
+    fac_hit = copa_p["courses"][1]["instructor_id"]
+    slot_hit = next(e["timeslot_id"] for e in copa_gen if e["course_id"] == copa_p["courses"][1]["course_id"])
+    for f in q26["faculty_constraints"]:
+        if f["instructor_id"] == fac_hit:
+            f["unavailable_times"].append(slot_hit)
+    q26["global_constraints"].append({"type": "blackout", "days": ["W"], "start": "12:00", "end": "13:00"})
+    q26["disruptions"] = [
+        {"type": "room_unavailable", "room_id": closed_r},
+        {"type": "room_capacity_change", "room_id": shrunk_r, "new_capacity": 5},
+        {"type": "faculty_unavailable", "instructor_id": fac_hit, "timeslot_ids": [slot_hit]},
+        {"type": "blackout", "days": ["W"], "start": "12:00", "end": "13:00"},
+    ]
+    req26 = {
+        "protocol_version": "1.0",
+        "request_id": "test-26-multi-disruption",
+        "operation": "repair_schedule",
+        "unit": "College of Performing Arts",
+        "semester": "Fall 2027",
+        "payload": q26,
+    }
+    cases.append(("26_repair_simultaneous_multi_disruption", req26, {"status": "completed", "max_unresolved": 0}))
+
+    # 27: Multi-violation evaluate_change (both room too small AND room occupied)
+    e27 = _load_sample("02_evaluate_change_shared_room.request.json")
+    cid27 = e27["payload"]["proposed_change"]["course_id"]
+    small27 = min(e27["payload"]["rooms"], key=lambda r: r["capacity"])
+    next(c for c in e27["payload"]["courses"] if c["course_id"] == cid27)["expected_enrollment"] = small27["capacity"] + 5
+    other27 = next(x for x in e27["payload"]["current_schedule"] if x["course_id"] != cid27)
+    other27["timeslot_id"] = "TR-1000"
+    other27["room_id"] = small27["room_id"]
+    e27["payload"]["proposed_change"]["new_timeslot_id"] = "TR-1000"
+    e27["payload"]["proposed_change"]["new_room_id"] = small27["room_id"]
+    e27["request_id"] += "-27-multi-viol"
+    cases.append(("27_evaluate_multi_violation_diagnostics", e27, {"decision": "reject", "alternatives": True, "reason_contains": ";"}))
+
+    # 28: Extreme 504-course / 50-room stress test
+    q28 = copy.deepcopy(copa_p)
+    cs28, facs28, rs28 = [], [], []
+    for i in range(14):
+        for c in copa_p["courses"]:
+            cc = dict(c); cc["course_id"] += f"-s{i}"; cc["instructor_id"] += f"-s{i}"
+            cc["conflicts_with"] = [x + f"-s{i}" for x in c["conflicts_with"]]; cs28.append(cc)
+        for f in copa_p["faculty_constraints"]:
+            fc = dict(f); fc["instructor_id"] += f"-s{i}"; facs28.append(fc)
+    for j in range(2):
+        for r in copa_p["rooms"]:
+            rc = dict(r); rc["room_id"] += f"-r{j}"; rs28.append(rc)
+    q28["courses"], q28["faculty_constraints"], q28["rooms"] = cs28, facs28, rs28
+    req28 = {
+        "protocol_version": "1.0",
+        "request_id": "test-28-extreme-504",
+        "operation": "generate_schedule",
+        "unit": "College of Performing Arts",
+        "semester": "Fall 2027",
+        "payload": q28,
+    }
+    cases.append(("28_generate_extreme_504_courses", req28, {"status": "completed", "max_unresolved": 0, "max_seconds": 3.0}))
+
     return cases
 
 
@@ -432,6 +543,13 @@ def main() -> None:
             hard.append(f"expected change_count={expect['exact_changes']}, got {res.get('change_count')}")
         if "max_seconds" in expect and secs > expect["max_seconds"]:
             hard.append(f"exceeded time budget {expect['max_seconds']}s ({secs}s)")
+        if "same_slot_pair" in expect:
+            a, b = expect["same_slot_pair"]
+            smap = {e["course_id"]: e["timeslot_id"] for e in res.get("schedule", [])}
+            if smap.get(a) != smap.get(b) or not smap.get(a):
+                hard.append(f"expected {a} and {b} in same timeslot, got {smap.get(a)} vs {smap.get(b)}")
+        if "reason_contains" in expect and expect["reason_contains"] not in str(res.get("reason", "")):
+            hard.append(f"expected reason to contain {expect['reason_contains']!r}, got {res.get('reason')!r}")
 
         if op == "repair_schedule":
             repair_changes.append(res.get("change_count", 0))
@@ -473,6 +591,61 @@ def main() -> None:
         }
     )
     print(f"{'24_llm_guardrail_and_decision_pipeline':<48} {'completed' if llm_ok else 'failed':<9} iface=0 hard={len(llm_errs)} {llm_secs:>6.3f}s")
+
+    # Case 29: Defensive edge cases (empty courses, empty rooms, malformed/unknown requests)
+    t0 = time.time()
+    edge_errs: list[str] = []
+    req_empty = {"protocol_version": "1.0", "request_id": "e1", "operation": "generate_schedule", "unit": "COPA", "semester": "x", "payload": {"courses": [], "timeslots": [], "rooms": []}}
+    r_empty = agent.run_agent(req_empty)
+    if r_empty["status"] != "completed" or check_response(req_empty, r_empty):
+        edge_errs.append(f"empty courses failed: {r_empty}")
+    req_unk = {"protocol_version": "1.0", "request_id": "e2", "operation": "bogus_op", "unit": "COPA", "semester": "x", "payload": {}}
+    r_unk = agent.run_agent(req_unk)
+    if r_unk["status"] != "failed" or check_response(req_unk, r_unk):
+        edge_errs.append(f"unknown op failed interface: {r_unk}")
+    req_bad_eval = {"protocol_version": "1.0", "request_id": "e3", "operation": "evaluate_change", "unit": "COPA", "semester": "x", "payload": {}}
+    r_bad_eval = agent.run_agent(req_bad_eval)
+    if r_bad_eval["status"] != "failed" or check_response(req_bad_eval, r_bad_eval):
+        edge_errs.append(f"missing proposed_change failed interface: {r_bad_eval}")
+    edge_secs = round(time.time() - t0, 3)
+    rows.append({
+        "case": "29_edge_empty_and_malformed_requests",
+        "operation": "edge_cases",
+        "status": "completed" if not edge_errs else "failed",
+        "decision": None, "change_count": None, "unresolved": 0,
+        "interface_issues": [], "hard_violations": edge_errs, "seconds": edge_secs,
+    })
+    print(f"{'29_edge_empty_and_malformed_requests':<48} {'completed' if not edge_errs else 'failed':<9} iface=0 hard={len(edge_errs)} {edge_secs:>6.3f}s")
+
+    # Case 30: All 11 Chapman academic units (when practice envelopes folder is present)
+    env_dir = HERE.parent / "data" / "practice" / "envelopes"
+    env_files = sorted(env_dir.glob("*.json")) if env_dir.exists() else []
+    if len(env_files) >= 11:
+        t0 = time.time()
+        all11_errs: list[str] = []
+        total_placed = 0
+        for ef in env_files:
+            ed = json.loads(ef.read_text(encoding="utf-8"))
+            ep = {k: ed[k] for k in ("courses", "timeslots", "rooms", "faculty_constraints", "global_constraints", "context") if k in ed}
+            ereq = {"protocol_version": "1.0", "request_id": f"all11-{ef.stem}", "operation": "generate_schedule", "unit": ed["unit"], "semester": ed["semester"], "payload": ep}
+            eresp = agent.run_agent(ereq)
+            if check_response(ereq, eresp):
+                all11_errs.append(f"{ef.stem} iface: {check_response(ereq, eresp)}")
+            if eresp["status"] != "completed" or eresp["result"]["unresolved"]:
+                all11_errs.append(f"{ef.stem} unresolved: {len(eresp['result']['unresolved'])}")
+            v = independent_schedule_violations(ereq, eresp["result"]["schedule"], eresp["result"]["unresolved"])
+            if v:
+                all11_errs.append(f"{ef.stem} viols: {v[:2]}")
+            total_placed += len(eresp["result"]["schedule"])
+        all11_secs = round(time.time() - t0, 3)
+        rows.append({
+            "case": "30_all_11_chapman_colleges_practice",
+            "operation": "generate_schedule",
+            "status": "completed" if not all11_errs else "failed",
+            "decision": None, "change_count": None, "unresolved": 0,
+            "interface_issues": [], "hard_violations": all11_errs, "seconds": all11_secs,
+        })
+        print(f"{'30_all_11_chapman_colleges_practice':<48} {'completed' if not all11_errs else 'failed':<9} iface=0 hard={len(all11_errs)} {all11_secs:>6.3f}s ({total_placed} courses)")
 
     n = len(rows)
     sched_rows = [r for r in rows if r["operation"] in ("generate_schedule", "repair_schedule")]

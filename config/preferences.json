@@ -15,9 +15,10 @@
     "same_program_level_conflict_penalty": -0.015
   },
   "solver": {
-    "max_displacement_depth": 3,
+    "max_displacement_depth": 4,
     "displacement_branch_limit": 24,
-    "local_search_seconds": 0.4,
+    "max_restarts": 3,
+    "local_search_seconds": 0.35,
     "repair_search_seconds": 3.0,
     "generate_search_seconds": 5.0,
     "max_alternatives": 4

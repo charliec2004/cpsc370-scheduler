@@ -8,7 +8,7 @@
 
 ## 1. Executive Summary & Architectural Philosophy
 
-Our agent (`agent.py`) implements a **hybrid neuro-symbolic scheduling architecture** built around the specification's central design principle: *hard constraints must be verified deterministically, while soft preferences, negotiation trade-offs, and explanations benefit from structured LLM judgment.*
+Our agent uses a clean three-module **hybrid neuro-symbolic architecture** (`agent.py` for Protocol 1.0 orchestration, `solver.py` for the bitmask constraint engine & CSP solver, and `llm.py` for optional multi-provider LLM calls) built around the specification's central design principle: *hard constraints must be verified deterministically, while soft preferences, negotiation trade-offs, and explanations benefit from structured LLM judgment.*
 
 Rather than asking an LLM to place dozens or hundreds of courses in free text—which routinely violates room capacities, misses cross-ID timeslot overlaps, or exceeds timeouts—our system cleanly separates responsibilities:
 
@@ -86,11 +86,12 @@ Every placement `(course_id, timeslot_id, room_id)` is checked against all hard 
 
 **Defensive disruption handling:** Although Protocol 1.0 guarantees the request envelope already reflects disruptions, `Env.__init__` defensively and idempotently applies all six disruption types (`room_unavailable` with or without `timeslot_ids`, `room_capacity_change`, `faculty_unavailable`, `enrollment_change`, `blackout`, and `course_must_move`) to shallow-copied structures without mutating the incoming request.
 
-### 2.3 Bitmask Acceleration & Exact Room-Score Decomposition
-On a naive implementation scanning `placed` inside nested `(timeslot, room)` loops, complexity is $O(N^2 \cdot |T| \cdot |R|)$—taking ~40 seconds for 288 courses. We eliminate this bottleneck with two exact optimizations:
+### 2.3 Bitmask Acceleration, Exact Lazy-MRV Heap & Room-Score Decomposition
+On a naive implementation scanning `placed` inside nested `(timeslot, room)` loops, complexity is $O(N^2 \cdot |T| \cdot |R|)$—taking ~40 seconds for 288 courses. We eliminate this bottleneck with three exact optimizations in `solver.py`:
 
-1. **Integer bitmasks:** Because the canonical grid has ~29 timeslots, every overlap set `ov_mask[tid]`, room occupancy `room_bits[rid]`, instructor occupancy `inst_bits[iid]`, and per-slot available room set `slot_room_free[tid]` (maintained with exact overlap refcounts) fits in a single Python `int`. Checking feasibility or counting remaining feasible placements for dynamic MRV reduces to a handful of bitwise `AND`s and `.bit_count()` operations.
-2. **Additive room-score decomposition:** Because `score(c, t, r, state) = clip(time_score(c, t, state) + room_score(c, r))` and `clip` is monotone, pre-sorting `valid_rooms[cid]` by descending static `room_score(c, r)` guarantees that at any timeslot `t`, the **first** free room in `valid_rooms[cid]` is the exact global argmax over all rooms at `t`.
+1. **Dense integer bitmasks:** Timeslots (`0..T-1`) and rooms (`0..R-1`) are mapped to dense array indices. Because the canonical grid has ~29 timeslots, every overlap set `ov_mask[ti]`, instructor occupancy `inst_blocked[iid]`, and per-slot available room set `slot_room_free[ti]` (maintained with exact overlap refcounts) fits in a single Python `int`, making feasibility checks $O(1)$.
+2. **Admissible lower-bound Lazy-MRV heap:** Rather than rescanning all $N$ remaining courses on every placement ($O(N^2)$), we maintain a `heapq` min-heap keyed by `free_count_at_push - cum_loss_at_push`, where `cum_loss` accumulates the maximum room-slot pairs each placement could possibly remove, and same-instructor / `conflicts_with` / cross-list neighbors refresh immediately. When popped, a course whose live `free_count - cum_loss` is $\le$ the heap's next lower bound is mathematically proven to be the exact global minimum-domain course—cutting `free_count` calls by ~50×.
+3. **Additive room-score decomposition:** Because `score(c, t, r, state) = clip(slot_score[c][t] + room_score[c][r] + dynamic_bonus(c, t, state))` and `clip` is monotone, pre-sorting `valid_rooms_idx[cid]` by descending static `room_score` guarantees that at any timeslot `t`, the **first** free room in `valid_rooms_idx[cid]` is the exact global argmax over all rooms at `t`.
 
 ---
 
@@ -116,9 +117,9 @@ Soft preference weights live in [`config/preferences.json`](config/preferences.j
 ## 4. Core Algorithms
 
 ### 4.1 `generate_schedule`
-1. **Dynamic MRV (Minimum Remaining Values):** At each step, we compute the exact remaining feasible `(timeslot, room)` count for every unplaced course via bitmasks and place the most constrained course first (breaking ties by required features, cross-list status, enrollment, and conflict degree).
-2. **Iterative-deepening augmenting-path displacement:** If a course reaches 0 directly free slots, `_displace_place` searches for a chain of up to `depth = 1, 2, 3` blocking courses that can shift into free slots, bounded by a per-course time cap (`0.35s`) so genuinely impossible courses fail fast without starving feasible ones.
-3. **Soft-preference local improvement:** Within a `0.4s` budget, a fast pass checks 1-course improvements and 2-course swaps for any course sitting in `avoid_times` or off its `preferred_times`, strictly improving total soft score while preserving hard feasibility.
+1. **Exact Lazy-MRV + Iterative-deepening augmenting paths:** Courses are placed in exact minimum-remaining-values order via the lower-bound min-heap. If a course reaches 0 directly free slots, `displace_place` searches for a chain of up to `depth = 1..4` blocking courses that can shift into free slots, bounded by a `0.35s` per-course cap so statically impossible courses fail fast.
+2. **Conflict-directed fail-first restarts:** If any non-trivially-impossible course remains stuck, `solve_with_restarts` retries up to 3 times with stuck courses bubbled to the front, keeping the best schedule (fewest unresolved).
+3. **Soft-preference local improvement:** Within a `0.35s` budget, `local_improve` checks 1-course improvements and 2-course swaps for courses sitting in `avoid_times` or off `preferred_times`, strictly improving total soft score while preserving hard feasibility.
 4. **LLM review & independent verification:** See §5.
 
 ### 4.2 `evaluate_change`
@@ -163,33 +164,37 @@ We comply strictly with the Specification v1.1 Academic Integrity and External S
 
 ## 7. Evaluation, Iteration Evidence & Performance
 
-### 7.1 Iteration Progress (v1 Baseline → v2 Optimized)
-| Benchmark / Capability | v1 Baseline (`greedy`) | v2 Optimized (`MRV + bitmask + displacement`) |
-|---|---:|---:|
-| COPA 4× stress (144 courses, 100 rooms) | 5.60s, 0 unresolved | **0.33s** (17× faster), 0 unresolved |
-| COPA 8× same-instructor stress (288 courses, 200 rooms) | 39.70s, 6 unresolved (1 avoidable) | **3.09s** (13× faster), 5 unresolved (0 avoidable; 24 sections for 1 instructor on 19 max non-overlapping slots) |
-| Realistic integration-day COPA (216 courses in 25 rooms) | Untested / risk of studio starvation | **0.65s**, **216/216 placed (0 unresolved)**, avg preference **0.909** |
-| Closing busiest room in 216-course COPA (18 courses) | Untested | **0.024s**, **18 changes (0 unnecessary)**, 0 unresolved |
-| Escalation repair requiring secondary displacement | Left pinned course unresolved | Rescues via 1-move displacement (**0 unresolved**) |
-| Cross-list rejection alternatives | Ignored partner timeslot | Prioritizes partner's aligned timeslot (`W-1900`) first |
-| LLM API model & guardrails | Invalid default model (`claude-haiku-5-5`); text-only | Multi-provider valid models; substantive verified JSON choices; unit-tested guardrails |
+### 7.1 Iteration Progress (v1 Baseline → v2 Bitmask → v3 Lazy-MRV & Modular)
+| Benchmark / Capability | v1 Baseline (`greedy`) | v2 Bitmask MRV | v3 Lazy-MRV + Restarts |
+|---|---:|---:|---:|
+| COPA practice (36 courses, 25 rooms) | 0.11s | 0.024s | **0.020s** (0 unresolved, avg pref **0.953**) |
+| Realistic integration-day COPA (216 courses in 25 rooms) | Untested | 0.650s | **0.130s** (**216/216 placed**, avg pref **0.909**) |
+| Closing busiest room in 216-course COPA (18 courses) | Untested | 0.024s | **0.027s**, **18 changes (0 unnecessary)** |
+| Extreme stress test (504 courses in 50 rooms) | > 100s timeout risk | 2.92s | **0.548s** (**504/504 placed**, 0 unresolved) |
+| All 11 Chapman colleges combined (412 practice courses) | ~1.5s | ~1.3s | **0.194s** (**412/412 placed**, 0 violations) |
+| Escalation repair requiring secondary displacement | Left pinned course unresolved | Rescues (0 unresolved) | Rescues with fail-first Phase A + depth-4 Phase B |
+| Cross-list rejection & multi-violation diagnostics | Ignored partner slot; 1st error only | Aligned partner slot | Aligned partner slot + **all violations listed** + diversified alts |
 
-### 7.2 Offline Test Suite (24 Cases, Independent Verifier)
-`python3 tests/run_tests.py` verifies every response with `student_kit/check_response.py` and an **independent** hard-constraint checker (zero shared logic with `agent.py`), writing [`evaluation.json`](evaluation.json):
+### 7.2 Offline Test Suite (30 Cases, Independent Verifier)
+`python3 tests/run_tests.py` verifies every response with `student_kit/check_response.py` and an **independent** hard-constraint checker (zero shared logic with `agent.py`/`solver.py`), writing [`evaluation.json`](evaluation.json):
 
 | Metric | Result | Spec Target |
 |---|---:|---:|
-| Total test cases | 24 (7 generate, 7 evaluate, 9 repair, 1 LLM guardrail) | ≥ 12 (≥ 4 each) |
-| Interface compliance | **100%** (24/24) | 100% |
-| Hard-constraint compliance | **100%** (16/16 schedules) | 100% |
-| Task completion | **100%** (24/24) | ≥ 90% |
+| Total test cases | 30 (10 generate, 8 evaluate, 10 repair, 1 LLM guardrail, 1 edge suite) | ≥ 12 (≥ 4 each) |
+| Interface compliance | **100%** (30/30) | 100% |
+| Hard-constraint compliance | **100%** (20/20 schedules) | 100% |
+| Task completion | **100%** (30/30) | ≥ 90% |
 | Alternative validity | **100%** | ≥ 90% |
 | Avg repair changes (official 7 samples) | **3.71** (matches reference minimum on all 7) | Lower is better |
 
-### 7.3 Live Provost Practice Run (Milestone 5 — COPA)
-Connected via `student_kit/connect.py --unit COPA --team Auctioneers` against the real `ghcr.io/erikexpertai/cpsc370-provost:latest` container (saved in [`evidence/practice_run_metrics.json`](evidence/practice_run_metrics.json)):
-- **University totals:** 412/412 courses scheduled, 0 unresolved, 0 open conflicts.
-- **COPA (live):** 36/36 scheduled, **100%** interface compliance, **100%** hard-constraint compliance (`violations: []` in `messages.jsonl`), **100%** task completion, **0.0** unnecessary repair changes, **0** concessions (non-shared room preference avoided all cross-unit collisions), **0.0s** agent compute time per request.
+### 7.3 Live Provost Practice & Step-Mode Stress Runs (Milestone 5 — COPA)
+Connected via `student_kit/connect.py --unit COPA --team Auctioneers` against the real `ghcr.io/erikexpertai/cpsc370-provost:latest` container:
+
+1. **Standard full practice run** ([`evidence/practice_run_metrics.json`](evidence/practice_run_metrics.json)):
+   - **University totals:** 412/412 courses scheduled, 0 unresolved, 0 open conflicts.
+   - **COPA (live):** 36/36 scheduled, **100%** interface compliance, **100%** hard-constraint compliance (`violations: []`), **100%** task completion, **0.0** unnecessary repair changes, **0** concessions, **0.0s** agent compute time per request.
+2. **Step-mode live stress test** (injecting an `avoid_times` proposal on `DANC-139-01`, a hard capacity violation on `MUS-307-01`, and a live studio closure `room_unavailable` on `CPH-101`):
+   - **COPA (live):** 4/4 responses completed in `0.0s` each, **100%** interface compliance, **100%** hard-constraint compliance, **2/2** bad proposals rejected, **`alternative_validity_local_pct: 100.0%`**, **`alternative_validity_global_pct: 100.0%`** (every alternative offered was free university-wide across all 11 colleges!), and **0.0** unnecessary repair changes.
 
 ---
 
