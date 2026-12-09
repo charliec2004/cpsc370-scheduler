@@ -77,7 +77,7 @@ Runs **32 test cases** verified by both the provost's own interface checker (`st
 | `requirements.txt` | Dependency note (Python 3.9+ standard library only) |
 | `tests/` | 30-case test runner (`run_tests.py`), independent checker, and sample requests |
 | `evaluation.json` | Quantitative evaluation metrics from the 30-case test suite |
-| `evidence/practice_run_metrics.json` | Milestone 5 `metrics.json` from live COPA run against Docker provost |
+| `evidence/practice_run_metrics.json` | Milestone 5 `metrics.json` from live CES run against Docker provost |
 | `data/` | Practice envelopes (`data/practice/`) and historical data provenance (`data/README.md`) |
 | `student_kit/` | Unchanged course connector (`connect.py`) and interface checker (`check_response.py`) |
 | `run.sh`, `docker-compose.yml` | One-command connector and local practice provost setup |

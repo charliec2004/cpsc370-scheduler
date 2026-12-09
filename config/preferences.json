@@ -1,5 +1,5 @@
 {
-  "description": "Soft-preference weights for the CPSC 370 academic-unit scheduling agent (tuned for COPA studio/room preservation and low cross-unit contention).",
+  "description": "Soft-preference weights for the CPSC 370 academic-unit scheduling agent (tuned for CES: low cross-unit contention on shared rooms and preservation of specialized rooms such as shared computer labs).",
   "weights": {
     "base": 0.50,
     "course_preferred_time": 0.30,
