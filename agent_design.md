@@ -107,10 +107,10 @@ Soft preference weights live in [`config/preferences.json`](config/preferences.j
 | Faculty `preferred_times` | `+0.14` | Honors instructor teaching preferences |
 | Course `avoid_times` | `-0.40` | Strongly avoids early-morning / dispreferred slots |
 | Unit-dedicated room (`shared: false`) | `+0.06` | Minimizes cross-unit collisions during provost negotiation |
-| Unneeded specialized feature | `-0.05` / feature | Preserves scarce COPA `studio` (or `lab`/`computer`) rooms for courses that require them |
+| Unneeded specialized feature | `-0.05` / feature | Keeps CES courses out of specialized rooms they do not need (for example, the shared `computer` rooms `BK-204` and `SC-129`), leaving them for courses that require them |
 | Tight capacity fit | `+0.03 / (1 + slack/12)` | Avoids wasting large auditoriums on small seminars |
 | Faculty teaching-day compactness | `+0.02` (gap ≤ 90m) / `-0.02` (gap ≥ 210m) | Encourages compact instructor teaching days |
-| Same program-level separation | `-0.015` | Soft tiebreaker separating same-subject, same-level courses (e.g., two `DANC-2xx` sections) |
+| Same program-level separation | `-0.015` | Soft tiebreaker separating same-subject, same-level courses (e.g., two `LEAD-3xx` sections) |
 
 ---
 
@@ -133,7 +133,7 @@ Soft preference weights live in [`config/preferences.json`](config/preferences.j
 ### 4.3 `repair_schedule`
 1. **Two-pass validation:** First isolate placements violating static constraints (so an invalid room never falsely evicts a valid course due to list order). Then lock static-valid courses (hardest-first if any mutual conflict exists in `current_schedule`).
 2. **Phase A (Zero unnecessary changes):** Solve all invalidated/unscheduled `todo` courses via dynamic MRV + intra-`todo` displacement while keeping every `locked` course pinned. For each moved course, rank feasible options by `(same_timeslot_first, same_room_second, -score)` to prefer non-disruptive room swaps.
-3. **Phase B (Minimum-displacement escalation recovery):** If any `todo` course still cannot fit (for example, a provost escalation `course_must_move` pinning a studio course into a timeslot whose studios are occupied by currently valid courses), unpin `locked` and run iterative-deepening displacement (`depth = 1 -> 2 -> 3`) to rescue the course with the **minimum possible number of secondary moves**.
+3. **Phase B (Minimum-displacement escalation recovery):** If any `todo` course still cannot fit (for example, a provost escalation `course_must_move` pinning a course that needs a specialized room into a timeslot whose matching rooms are occupied by currently valid courses), unpin `locked` and run iterative-deepening displacement (`depth = 1 -> 2 -> 3`) to rescue the course with the **minimum possible number of secondary moves**.
 4. **Exact diffing:** `changes` and `change_count` are computed directly by diffing the verified final schedule against `current_schedule`, ensuring 100% accounting accuracy.
 
 ---
@@ -158,7 +158,7 @@ The LLM layer is driven by structured JSON prompts in [`prompts/`](prompts/) (`s
 We comply strictly with the Specification v1.1 Academic Integrity and External Services rules:
 - **No PII / raw registrar exports distributed or sent to external APIs:** `Fall2026.csv` and `Spring2026.csv` contain real instructor names and are excluded from this repository and never transmitted to LLM APIs.
 - **Runtime historical signal:** The provost envelopes already embed pseudonymized Fall 2026 registrar history in `courses[].preferred_times`, `faculty_constraints[].preferred_times`, and `rooms[].features`. Our scoring function weights these heavily (`+0.30` / `+0.14`) while treating them strictly as advisory soft preferences that never override hard constraints.
-- **Design calibration:** Aggregate, non-identifying structural metrics from Fall 2026 COPA (~214 schedulable sections across 31 rooms, heavy `studio` concentration, max 6 sections/instructor) directly informed our studio-preservation penalty, non-shared room bonus, and bitmask solver architecture.
+- **Design calibration:** Aggregate, non-identifying structural metrics from the Fall 2026 CES schedule (~93 schedulable in-person sections across 38 rooms, max enrollment 40, and heavy shared-room reliance, with 18 of 21 practice rooms shared and only 3 dedicated rooms `RH-001`, `RH_120`, `RH_201`) directly informed our unit-dedicated room bonus, specialized-feature preservation penalty, tight capacity fit, and diversified `evaluate_change` alternatives (see [`data/README.md`](data/README.md)).
 
 ---
 
@@ -208,5 +208,5 @@ Connected via `student_kit/connect.py --unit CES --team Auctioneers` against the
 
 ### Final Reflection: Failure Modes Discovered and Addressed
 1. **Cross-ID timeslot overlaps:** Our earliest prototype compared `timeslot_id` strings for conflicts and alternatives. Because `MWF-1000` (10:00–10:50) and `MW-1000` (10:00–11:15) have different IDs yet overlap on Monday and Wednesday, ID equality allowed double-bookings and invalid alternatives. Precomputing an exact day-and-clock overlap bitmask table (`ov_mask`) and verifying it with a dedicated cross-ID test (`17_evaluate_overlap_different_slot_ids`) eliminated this failure mode completely.
-2. **Escalation locking in `repair_schedule`:** Locking every still-valid placement during repair gave 0 unnecessary changes on routine disruptions, but failed when a `course_must_move` escalation pinned a studio course to a timeslot whose studios were occupied by currently valid courses. Splitting repair into Phase A (locked, 0 extra changes) followed by Phase B (iterative-deepening minimum displacement, verified by `20_repair_escalation_displacement`) resolved this while preserving 0 unnecessary changes on all non-escalation repairs.
+2. **Escalation locking in `repair_schedule`:** Locking every still-valid placement during repair gave 0 unnecessary changes on routine disruptions, but failed when a `course_must_move` escalation pinned a course that needs a specialized room to a timeslot whose matching rooms were occupied by currently valid courses. Splitting repair into Phase A (locked, 0 extra changes) followed by Phase B (iterative-deepening minimum displacement, verified by `20_repair_escalation_displacement`) resolved this while preserving 0 unnecessary changes on all non-escalation repairs.
 3. **Runtime mutation bug in LLM review:** Adding automated unit test `24_llm_guardrail_and_decision_pipeline` immediately caught a `RuntimeError: dictionary keys changed during iteration` caused by temporarily unplacing a course while iterating directly over `state.placed.items()`. Snapshot-iterating over `list(state.placed.items())` and wrapping optional LLM hooks in defensive exception guards prevented any LLM code path from ever failing a coordinator request.
